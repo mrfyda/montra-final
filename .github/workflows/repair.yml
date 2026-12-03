@@ -1,0 +1,74 @@
+name: repair
+
+# The nightly capture can be dropped by GitHub's best-effort scheduler, or come
+# back low_confidence. This job sweeps the last week afterwards and fills the
+# gaps from RTP Play, so a missed night costs a day of latency, not the row.
+#
+# It needs a browser: www.rtp.pt serves datacenter IPs an F5 JS challenge, and
+# curl alone gets a 3 KB challenge page back.
+on:
+  schedule:
+    - cron: "30 21 * * 1-6"     # 21:30 or 22:30 Lisbon, either DST offset
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "how many days back to sweep"
+        default: "7"
+      date:
+        description: "repair exactly this date (YYYY-MM-DD)"
+        required: false
+
+concurrency:
+  group: repair
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg, tesseract, chromium
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr
+          python3 -m pip install --quiet playwright
+          python3 -m playwright install --with-deps chromium
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reinstall playwright for this interpreter
+        run: |
+          python -m pip install --quiet playwright
+          python -m playwright install chromium
+
+      - name: Repair gaps
+        # Inputs arrive through env, never interpolated into the script: anyone
+        # holding the dispatch token could otherwise put shell in `date`. This
+        # matters more here than usual, because the dispatch token lives outside
+        # this repository.
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DATE: ${{ inputs.date }}
+          DAYS: ${{ inputs.days || '7' }}
+        run: |
+          if [ -n "$DATE" ]; then
+            python -m precocerto.repair --date "$DATE" --max 1
+          else
+            python -m precocerto.repair --days "$DAYS"
+          fi
+
+      - name: Commit rows and evidence
+        if: always()
+        run: |
+          git config user.name "montra-final bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/results.jsonl evidence 2>/dev/null || true
+          git diff --quiet --cached || git commit -m "repair: $(TZ=Europe/Lisbon date +%F)"
+          git push

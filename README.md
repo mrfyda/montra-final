@@ -1,0 +1,138 @@
+# montra-final
+
+Did the contestant win the final montra on *O Preço Certo* (RTP1, Mon–Sat)?
+
+https://github.com/mrfyda/montra-final
+
+One row per broadcast day: the three numbers off the reveal graphic, and the
+verdict derived from them.
+
+```json
+{"date":"2026-11-18","valor":21570,"aposta":20000,"margem":1000,"diferenca":1570,"acertou":false}
+```
+
+## Why it is built this way
+
+**Holes are permanent.** RTP publishes no DVR backlog (`livetvhlsDVR` returns an
+empty playlist), and the on-demand uploads are occasionally truncated — of the
+eleven episodes on RTP Play for early November, two are 13- and 16-minute
+fragments, and one full-length file ends before the reveal is shown. If a night
+is not captured, that night is gone. So capture is unconditional, dumb, and
+first; everything clever happens afterwards, from a file on disk.
+
+**Capture and analysis are separate.** Analysis bugs become reruns, not data
+loss.
+
+**VOD is the repair path, not the primary.** Live gives 1280x720 at 2.54 Mbps on
+the top variant — the same raster as on-demand. Live is primary because only
+live is complete.
+
+## How the reveal is read
+
+Two graphics carry the numbers, in two layouts:
+
+```
+VALOR      21.570      reveal graphic        APOSTA   16.000   stage LED wall
+APOSTA     20.000      (full-screen)         MARGEM    2.000   (in the run-up)
+DIFERENCA   1.570      or MARGEM, depending on the episode
+```
+
+Nothing is hard-coded about the layout. tesseract OCRs the red channel of the
+whole frame — which makes white digits *and* the red DIFERENCA row legible in one
+image — and reports a box per word; we keep big, confident, right-hand, digits-only
+words. The meaning of the third row is then resolved by arithmetic: if it equals
+`|VALOR − APOSTA|` it is the difference, otherwise it is the margin.
+
+Every value has to be corroborated, and the numbers check each other:
+
+- `VALOR − APOSTA` must equal the observed difference
+- the margin must differ from the difference
+- the `APOSTA` on the LED wall must equal the `APOSTA` in the reveal
+
+Anything that fails a check is recorded as `low_confidence`, never silently
+written as fact.
+
+A guess exactly equal to the price counts as a win: `diferenca <= margem`.
+
+## Cost
+
+Never whole-frame: the scan samples at 0.5 fps decoding **keyframes only**, so a
+2.5 h capture costs ~60 s to scan. Everything expensive is OCR, so OCR is spent
+narrowly:
+
+1. when the schedule is known, look only at `[slot_end − 8 min, slot_end + 5 min]`
+   (~13 min of video instead of 150); a wrong schedule costs time, not
+   correctness, because an empty window triggers a full rescan;
+2. inside a candidate run, a coarse pass at 1 fps, then dense 4 fps only around
+   the seconds that already read a row of numbers.
+
+That is ~40-80 OCR calls per episode instead of ~400. A 400 s episode takes
+about 80 s end to end.
+
+## Running
+
+```bash
+python -m precocerto.daily --mode capture      # tonight's broadcast (gated to 18:05-20:30 Lisbon)
+python -m precocerto.daily --mode backfill     # from RTP Play, for a past date
+python -m precocerto.daily --probe             # does the feed answer from here?
+python -m precocerto.analyze --video x.ts      # just the reader
+python -m unittest discover -s tests
+```
+
+Requirements: `ffmpeg`, `tesseract-ocr`, Python 3.10+. No other dependencies —
+every image operation is an ffmpeg filter chain and every OCR an engine call.
+
+Set `NTFY_TOPIC` for push alerts and `HEALTHCHECK_URL` for the dead-man's switch.
+
+## Status codes
+
+| status | meaning |
+|---|---|
+| `ok` | verdict read and corroborated |
+| `low_confidence` | numbers found, checks or votes too thin — treat as unverified |
+| `no_margin` | VALOR and APOSTA read, margin not found |
+| `no_valor` | margin found, reveal not |
+| `no_reveal` / `no_graphic` | nothing readable in the runtime |
+| `capture_failed` | show was scheduled, we have no capture — **a real hole** |
+| `no_episode` | schedule has no show that day (football, holiday) — not a hole |
+
+`no_episode` is decided from an EPG lookup *after* the fact. The schedule is
+never consulted to decide whether to record.
+
+## What happens on a GitHub runner (verified, 2026-12-01)
+
+| Check | Result |
+|---|---|
+| Live feed reachable from an Azure runner | **200** |
+| Live capture actually pulls segments | **yes** — 20 s, 7.0 MB (~2.8 Mbps, 720p) |
+| RTP Play HTML (for VOD backfill) | **blocked** — F5 JS challenge, 3 KB page, browser-shaped headers do not help |
+
+Consequences: the nightly job is live-only, and that is fine, because live is
+the complete path. **Backfill runs from a residential IP** — the same command,
+on your machine. A failed night therefore has no automated repair, which is
+exactly why the capture is dumb, verified by duration, and alerted.
+
+## Split episodes
+
+RTP Play sometimes publishes a show as PARTE 1 / PARTE 2, and the listing links
+only part 1 — which is a third of the broadcast. Reading part 1 alone is what
+made 26 and 27 Nov look like truncated uploads. `rtp.parts()` finds the parts
+and the backfill reads them newest-first, because the reveal is at the end.
+
+## Corrections
+
+`data/corrections.json` holds human rulings, applied by `store.load` and never
+written back into the JSONL: the pipeline's output stays reproducible, and each
+override records what it replaced and which evidence file proves it.
+
+## Known gaps
+
+- Backfill needs a residential IP: `www.rtp.pt` challenges datacenter ranges.
+- History is limited to what RTP Play still holds (~4 weeks).
+- Evidence crops are deliberately not stored in the repo: the graphics
+  are captured in the same shot as contestants.
+- Digit truncation is the recurring OCR failure (`31.800` -> `3180`), so when two
+  candidates differ by exactly 10x the one with as many digits as APOSTA wins:
+  a montra total and a guess are always in the same order of magnitude.
+- Live endpoints are intermittently flaky at the HTTP level (empty 200s); the
+  capture retries, and re-verifies duration rather than trusting an exit code.

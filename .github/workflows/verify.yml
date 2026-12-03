@@ -1,0 +1,31 @@
+name: verify
+
+on:
+  push:
+    paths: ["precocerto/**", "tests/**", ".github/workflows/verify.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg + tesseract
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Reader against the committed frames
+        env:
+          PRECOCERTO_FIXTURES: "1"
+        run: python -m unittest tests.test_reader.FixtureFrames -v

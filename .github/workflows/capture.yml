@@ -1,0 +1,93 @@
+name: capture
+
+# RTP1 runs the show 19:00-20:00 Europe/Lisbon, Mon-Sat. Two cron entries cover
+# both DST offsets; `daily.py` gates on local time so only one of them records.
+# Runs are started a minute past the hour: GitHub drops or delays jobs scheduled
+# on :00 under load.
+on:
+  schedule:
+    - cron: "14 17 * * 1-6"   # 18:14 Lisbon in winter (WET)
+    - cron: "14 18 * * 1-6"   # 18:14 Lisbon in summer (WEST)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe | capture | backfill | smoke"
+        default: probe
+      date:
+        description: "YYYY-MM-DD (defaults to today in Lisbon)"
+        required: false
+
+concurrency:
+  group: capture
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg + tesseract
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg tesseract-ocr
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Probe (does the RTP feed answer from this runner?)
+        run: python -m precocerto.daily --probe --date "${DATE:-}"
+        env:
+          DATE: ${{ inputs.date }}
+
+      - name: Smoke test (can this runner actually pull segments?)
+        if: ${{ inputs.mode == 'smoke' }}
+        run: python -m precocerto.daily --smoke 20 --outdir smoke
+
+      - name: Capture and analyse
+        if: ${{ (inputs.mode != 'probe' && inputs.mode != 'smoke') || github.event_name == 'schedule' }}
+        env:
+          DATE: ${{ inputs.date || '' }}
+          MODE: ${{ inputs.mode || 'capture' }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
+        run: |
+          D="${DATE}"
+          if [ -z "$D" ]; then D=$(TZ=Europe/Lisbon date +%F); fi
+          echo "date=$D mode=$MODE"
+          if [ "$MODE" = "backfill" ]; then
+            python -m precocerto.daily --date "$D" --mode backfill --json
+          else
+            python -m precocerto.daily --date "$D" --mode capture --json
+          fi
+
+      - name: Keep the tail as evidence when the run is not clean
+        if: failure()
+        run: |
+          D=$(TZ=Europe/Lisbon date +%F)
+          if [ -f "captures/$D.ts" ]; then
+            ffmpeg -hide_banner -loglevel error -sseof -240 -i "captures/$D.ts" \
+              -c copy -y "captures/$D.tail.mp4"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: evidence-${{ github.run_id }}
+          path: captures/*.tail.mp4
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Commit the row
+        if: always()
+        run: |
+          git config user.name "montra-final bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/results.jsonl
+          git diff --quiet --cached || git commit -m "result: $(TZ=Europe/Lisbon date +%F)"
+          git push
