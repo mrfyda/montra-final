@@ -24,6 +24,12 @@ concurrency:
 permissions:
   contents: write
 
+# Python buffers stdout when it is not a tty, so a step that runs for hours and
+# is then killed leaves an empty log — which is how a 2.5 h blackout on
+# 2026-12-04 could not be explained from its own output.
+env:
+  PYTHONUNBUFFERED: "1"
+
 jobs:
   capture:
     runs-on: ubuntu-latest
@@ -50,6 +56,7 @@ jobs:
         run: python -m precocerto.daily --smoke 20 --outdir smoke
 
       - name: Capture and analyse
+        id: capture
         if: ${{ (inputs.mode != 'probe' && inputs.mode != 'smoke') || github.event_name == 'schedule' }}
         env:
           DATE: ${{ inputs.date || '' }}
@@ -66,17 +73,27 @@ jobs:
             python -m precocerto.daily --date "$D" --mode capture --json
           fi
 
+      # Cancellation is not failure: a job killed by `timeout-minutes` is marked
+      # cancelled, so `failure()` alone skipped this step on 2026-12-04 and two
+      # and a half hours of recording left no tail to look at. capture() also
+      # only renames .part to .ts once an attempt is accepted, so a killed run
+      # has its evidence under the .part name.
       - name: Keep the tail as evidence when the run is not clean
-        if: failure()
+        if: cancelled() || failure() || steps.capture.outcome == 'cancelled'
         run: |
           D=$(TZ=Europe/Lisbon date +%F)
-          if [ -f "captures/$D.ts" ]; then
-            ffmpeg -hide_banner -loglevel error -sseof -240 -i "captures/$D.ts" \
+          SRC=""
+          for f in "captures/$D.ts" "captures/$D.ts.part"; do
+            if [ -f "$f" ]; then SRC="$f"; break; fi
+          done
+          if [ -n "$SRC" ]; then
+            echo "keeping the tail of $SRC"
+            ffmpeg -hide_banner -loglevel error -sseof -240 -i "$SRC" \
               -c copy -y "captures/$D.tail.mp4"
           fi
 
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: cancelled() || failure() || steps.capture.outcome == 'cancelled'
         with:
           name: evidence-${{ github.run_id }}
           path: captures/*.tail.mp4

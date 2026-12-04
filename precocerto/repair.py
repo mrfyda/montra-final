@@ -12,7 +12,7 @@ import datetime as dt
 import sys
 
 from . import epg, store
-from .daily import LISBON, run
+from .daily import LISBON, aired, run
 
 
 def candidate_dates(days, end=None, start=None):
@@ -30,11 +30,15 @@ def gaps(results, days, end=None, start=None):
     """Dates in the window that do not have a usable row yet.
 
     `no_episode` is a settled answer, not a gap. `low_confidence` is a gap: it
-    means we looked and could not commit to a verdict.
+    means we looked and could not commit to a verdict. A date whose show has
+    not finished airing is not a gap either — there is nothing to find yet, and
+    trying would write `capture_failed` over a broadcast still on screen.
     """
     rows = {r.get("date"): r for r in store.load(results)}
     out = []
     for date in candidate_dates(days, end, start):
+        if not aired(date):
+            continue
         row = rows.get(date)
         if row is None:
             out.append(date)
@@ -72,6 +76,9 @@ def main(argv=None):
     print("repairing: %s" % ", ".join(todo), flush=True)
     worst = 0
     for date in todo:
+        if not aired(date):
+            print("%s: show has not finished airing yet, not repairing" % date, flush=True)
+            continue
         if not epg.was_scheduled(date) and epg.covers(date):
             print("%s: epg says no show, skipping" % date, flush=True)
             continue

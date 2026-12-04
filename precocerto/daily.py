@@ -23,6 +23,26 @@ WINDOW_END = (20, 45)
 # GitHub routinely applies to scheduled runs.
 GATE = (18, 5, 18, 50)
 
+# The recording is capped *below* the workflow's own 150-minute timeout, and the
+# difference is the budget for setup and analysis. A cap equal to the timeout
+# means an early start spends every minute it has recording and is killed before
+# it can write a row — which is exactly how 2026-12-04 was lost: a capture that
+# began at 18:13 asked for 150 minutes, so the job's deadline fell 86 seconds
+# before the recording it was still making could end.
+WINDOW_CAP = (120, 0)          # longest a single recording may run
+SETUP_ALLOWANCE = 4 * 60       # checkout, ffmpeg+tesseract, python, probe
+ANALYSIS_ALLOWANCE = 20 * 60   # keyframe scan + OCR, worst case a full rescan
+
+# The show is over well before this, and the on-demand upload has had an hour to
+# appear. Until then a date cannot be judged: "no parts yet" says nothing about
+# a broadcast that has not finished. Deliberately offline — a repair sweep must
+# not decide "this night failed" from a slot it could not fetch.
+SETTLED = (21, 0)
+
+# The graphic goes up minutes before 20:00; scanning back from there is enough.
+REVEAL = (19, 50)
+LOOKBACK = 15 * 60
+
 
 def local_now():
     return dt.datetime.now(LISBON)
@@ -33,16 +53,46 @@ def in_gate(now=None):
     return GATE[0] * 60 + GATE[1] <= now.hour * 60 + now.minute <= GATE[2] * 60 + GATE[3]
 
 
+def aired(date_iso, now=None):
+    """Has the show for this date certainly finished airing?
+
+    The other half of `in_gate`: the gate says when to record, this says when a
+    verdict is even possible. A passed date has aired; today has aired once the
+    clock is past `SETTLED`; a future date never has.
+    """
+    now = now or local_now()
+    today = now.date().isoformat()
+    if date_iso != today:
+        return date_iso < today
+    return now.hour * 60 + now.minute >= SETTLED[0] * 60 + SETTLED[1]
+
+
 def window_seconds(now=None):
     """Record until the end of the slot, not for a fixed duration.
 
     A run that starts late should still cover the montra rather than stopping
-    short of it; the reveal is minutes before 20:00, never after.
+    short of it; the reveal is minutes before 20:00, never after. The cap is
+    what keeps the recording, plus the setup before it and the analysis after
+    it, inside the job's timeout — see WINDOW_CAP.
     """
     now = now or local_now()
     end = now.replace(hour=WINDOW_END[0], minute=WINDOW_END[1], second=0, microsecond=0)
     seconds = int((end - now).total_seconds())
-    return max(15 * 60, min(seconds, 150 * 60))
+    return max(15 * 60, min(seconds, WINDOW_CAP[0] * 60))
+
+
+def _window_for(started):
+    """Where in a live recording the reveal can be: (start, dur), dur None = to end.
+
+    The file begins when capture() began, which is before the show, so the
+    reveal sits at the distance from that moment to REVEAL — not at a fixed
+    offset from the top of the file. Starting LOOKBACK before it is enough; the
+    graphic is at the end. A start past the reveal means it was already over
+    when we began, so scan from the top and let the rescan sort it out.
+    """
+    reveal = started.replace(hour=REVEAL[0], minute=REVEAL[1], second=0, microsecond=0)
+    start = int((reveal - started).total_seconds()) - LOOKBACK
+    return (max(0, start), None)
 
 
 def notify(text, level="info"):
@@ -122,7 +172,7 @@ def run(date_iso, mode, outdir, results, extra=None):
         row["capture"] = "missing"
 
     if os.path.exists(video):
-        res = analyze(video, window=_window_for(date_iso, started),
+        res = analyze(video, window=_window_for(started),
                       keep_evidence=os.path.join("evidence", "%s.jpg" % date_iso))
         row.update({k: v for k, v in res.items() if k != "traces"})
         row["source"] = "live"
@@ -135,23 +185,31 @@ def run(date_iso, mode, outdir, results, extra=None):
             if res.get("status") == "ok":
                 break
         if not tails:
-            # A scheduled show whose upload has not appeared yet is not a failed
-            # capture — it is late. Saying "capture_failed" would put a hole in
-            # the coverage numbers for a row that is about to be fillable.
-            slot = epg.slot(date_iso)
-            lagging = False
-            if slot:
-                try:
-                    stop = dt.datetime.strptime(slot["stop"], "%Y%m%d%H%M%S").replace(
-                        tzinfo=LISBON)
-                    lagging = 0 <= (local_now() - stop).total_seconds() < 12 * 3600
-                except (KeyError, ValueError):
-                    lagging = False
-            if lagging:
+            if not aired(date_iso):
+                # Nothing to analyse because there is nothing to analyse *yet*.
+                # Calling this a failed capture is what put a wrong
+                # `capture_failed` on 2026-12-04 at 11:46, eight hours before
+                # the show aired.
                 row["status"] = "pending"
-                row["detail"] = "show aired; on-demand upload not published yet"
+                row["detail"] = "show has not finished airing yet"
             else:
-                row["detail"] = "no on-demand parts found for this date"
+                # A scheduled show whose upload has not appeared yet is not a failed
+                # capture — it is late. Saying "capture_failed" would put a hole in
+                # the coverage numbers for a row that is about to be fillable.
+                slot = epg.slot(date_iso)
+                lagging = False
+                if slot:
+                    try:
+                        stop = dt.datetime.strptime(slot["stop"], "%Y%m%d%H%M%S").replace(
+                            tzinfo=LISBON)
+                        lagging = 0 <= (local_now() - stop).total_seconds() < 12 * 3600
+                    except (KeyError, ValueError):
+                        lagging = False
+                if lagging:
+                    row["status"] = "pending"
+                    row["detail"] = "show aired; on-demand upload not published yet"
+                else:
+                    row["detail"] = "no on-demand parts found for this date"
         if res is not None:
             row.update({k: v for k, v in res.items() if k != "traces"})
             row["source"] = "vod"

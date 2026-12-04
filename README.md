@@ -69,10 +69,16 @@ narrowly:
 That is ~40-80 OCR calls per episode instead of ~400. A 400 s episode takes
 about 80 s end to end.
 
+Recording time is budgeted, not open-ended: `WINDOW_CAP` in `daily.py` plus
+`SETUP_ALLOWANCE` and `ANALYSIS_ALLOWANCE` must fit inside the workflow's
+`timeout-minutes`. A cap equal to the timeout means an early start spends its
+entire budget recording and is killed before it can write a row.
+`tests/test_daily.py` reads both numbers and fails if they ever stop agreeing.
+
 ## Running
 
 ```bash
-python -m precocerto.daily --mode capture      # tonight's broadcast (gated to 18:05-20:30 Lisbon)
+python -m precocerto.daily --mode capture      # tonight's broadcast (gated to 18:05-18:50 Lisbon)
 python -m precocerto.daily --mode backfill     # from RTP Play, for a past date
 python -m precocerto.daily --probe             # does the feed answer from here?
 python -m precocerto.analyze --video x.ts      # just the reader
@@ -93,6 +99,7 @@ Set `NTFY_TOPIC` for push alerts and `HEALTHCHECK_URL` for the dead-man's switch
 | `no_margin` | VALOR and APOSTA read, margin not found |
 | `no_valor` | margin found, reveal not |
 | `no_reveal` / `no_graphic` | nothing readable in the runtime |
+| `pending` | the show's window has not ended yet, or the upload is not up — not judged |
 | `capture_failed` | show was scheduled, we have no capture — **a real hole** |
 | `no_episode` | schedule has no show that day (football, holiday) — not a hole |
 
