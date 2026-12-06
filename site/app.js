@@ -169,10 +169,11 @@ function renderChart(el, rows) {
   const shrink = Math.min(1, avail / drawn);
   const every = Math.max(1, Math.ceil(56 / Math.max(1, step * shrink)));
 
-  // Zero is the total, not the middle of the misses: the margin only forgives a
-  // guess *below* the price, so the sign of the error is part of the result and
-  // an absolute-value chart would hide the nights that overshot.
-  const signed = ok.map((r) => r.guess - r.total);
+  // Zero is the total, and the bar is `total − guess`, the same direction as the
+  // graphic's own DIFERENCA: up means the guess came in under the price, which is
+  // the only side the margin forgives. Plotting `guess − total` reads as a
+  // permanent negative for every win, which is how a chart teaches the wrong sign.
+  const signed = ok.map((r) => r.total - r.guess);
   const peak = Math.max(...ok.map((r, i) => Math.max(Math.abs(signed[i]), r.margin)), 1);
   const mid = (top + bottom) / 2, half = (bottom - top) / 2;
   const scale = (v) => (v / peak) * half;
@@ -212,20 +213,24 @@ function renderChart(el, rows) {
 
   ok.forEach((r, i) => {
     const x = pad + i * step;
-    const over = signed[i] > 0;
+    const over = signed[i] < 0;              // the guess came in above the price
 
-    // The margin is an area on the side it forgives: below zero, never above.
-    const band = document.createElementNS(ns, "rect");
-    band.setAttribute("x", x);
-    band.setAttribute("y", mid);
-    band.setAttribute("width", width);
-    band.setAttribute("height", Math.max(2, scale(r.margin)));
-    band.setAttribute("rx", 2);
-    band.setAttribute("class", "column");
-    svg.append(band);
-
+    // The margin is drawn only where it can be used: a guess over the price has
+    // no forgiveness zone, so a column hanging there would be a rule that does
+    // not apply.
     const h = Math.max(2, Math.abs(scale(signed[i])));
-    const y = over ? mid - h : mid;
+    const y = over ? mid : mid - h;
+
+    if (!over) {
+      const band = document.createElementNS(ns, "rect");
+      band.setAttribute("x", x);
+      band.setAttribute("y", mid - Math.max(2, scale(r.margin)));
+      band.setAttribute("width", width);
+      band.setAttribute("height", Math.max(2, scale(r.margin)));
+      band.setAttribute("rx", 2);
+      band.setAttribute("class", "column");
+      svg.append(band);
+    }
     const bar = document.createElementNS(ns, "rect");
     bar.setAttribute("x", x + width * 0.22);
     bar.setAttribute("y", y);
@@ -234,19 +239,23 @@ function renderChart(el, rows) {
     bar.setAttribute("rx", 1.5);
     bar.setAttribute("class", (r.won ? "bar win" : "bar loss") + (over ? " over" : ""));
     const title = document.createElementNS(ns, "title");
-    title.textContent = `${r.date}: guessed ${money(r.guess)} against ${money(r.total)} ` +
-      `(${over ? "+" : "−"}${money(Math.abs(signed[i]))}), margin ${money(r.margin)} — ` +
+    title.textContent = `${r.date}: guessed ${money(r.guess)} against ${money(r.total)}, ` +
+      `${over ? "over" : "under"} by ${money(Math.abs(signed[i]))}` +
+      `${over ? ", margin does not apply" : ", margin " + money(r.margin)} — ` +
       `${r.won ? "win" : "loss"}`;
     bar.append(title);
     svg.append(bar);
 
-    const tick = document.createElementNS(ns, "line");
-    tick.setAttribute("x1", x - 1);
-    tick.setAttribute("x2", x + width + 1);
-    tick.setAttribute("y1", mid + Math.max(2, scale(r.margin)));
-    tick.setAttribute("y2", mid + Math.max(2, scale(r.margin)));
-    tick.setAttribute("class", "tick");
-    svg.append(tick);
+    if (!over) {
+      const tick = document.createElementNS(ns, "line");
+      const ty = mid - Math.max(2, scale(r.margin));
+      tick.setAttribute("x1", x - 1);
+      tick.setAttribute("x2", x + width + 1);
+      tick.setAttribute("y1", ty);
+      tick.setAttribute("y2", ty);
+      tick.setAttribute("class", "tick");
+      svg.append(tick);
+    }
 
     if (i % every === 0) {
       const label = document.createElementNS(ns, "text");
