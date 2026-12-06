@@ -226,6 +226,14 @@ def run(date_iso, mode, outdir, results, extra=None):
     # failed capture as a normal non-broadcast day.
     if covered and not scheduled and row.get("status") != "ok":
         row["status"] = "no_episode"
+        # On 2026-12-05 RTP1 aired `Estrelas ao Sábado` in the show's place. The
+        # capture was complete and the row still read "no readable reveal in
+        # 7200s analysed", so nothing distinguished a pre-emption from an OCR
+        # failure — and the analysis of a show that never aired describes
+        # nothing. Say what the EPG says, and drop the measurements.
+        row["detail"] = "not in the EPG for this date: pre-empted, or no show"
+        for k in ("frames", "candidates", "runs", "duration", "votes"):
+            row.pop(k, None)
 
     kept = store.upsert(results, row)
     if isinstance(kept, tuple):

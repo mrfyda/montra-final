@@ -3,7 +3,9 @@ name: capture
 # RTP1 runs the show 19:00-20:00 Europe/Lisbon, Mon-Sat. Two cron entries cover
 # both DST offsets; `daily.py` gates on local time so only one of them records.
 # Runs are started a minute past the hour: GitHub drops or delays jobs scheduled
-# on :00 under load.
+# on :00 under load. This schedule is the backstop — the trigger that actually
+# fires on time is dispatched from outside this repo, because these entries can
+# start hours late.
 on:
   schedule:
     - cron: "14 17 * * 1-6"   # 18:14 Lisbon in winter (WET)

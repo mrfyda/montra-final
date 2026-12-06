@@ -2,3 +2,6 @@ captures/
 .work/
 __pycache__/
 *.pyc
+
+# Local only: how the runs are actually triggered.
+.trigger.md

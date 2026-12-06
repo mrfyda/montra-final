@@ -93,6 +93,44 @@ class NotYetAired(unittest.TestCase):
         self.assertEqual(store.load(path), [])
 
 
+class Preempted(unittest.TestCase):
+    """A night the show was not on must not read like a night it could not be read.
+
+    2026-12-05: RTP1 aired `Estrelas ao Sábado` instead, the capture was clean,
+    and the row carried `frames: 0`, 17 candidates and "no readable reveal in
+    7200s analysed" under a `no_episode` status — three facts about an episode
+    that did not exist, in the one field a reader checks to explain the row.
+    """
+
+    def test_a_preempted_night_is_explained_by_the_epg_not_by_ocr(self):
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "results.jsonl")
+        outdir = os.path.join(tmp, "captures")
+        os.makedirs(outdir)
+
+        def fake_capture(video, seconds, **kwargs):
+            open(video, "wb").close()
+            return True, "attempt 1: 7200s of 7200s (rc=0) "
+
+        analysis = {"status": "no_reveal", "frames": 0, "candidates": 17,
+                    "runs": [[5091.0, 5093.0]], "duration": 7200.0,
+                    "detail": "no readable reveal in 7200s analysed"}
+        with mock.patch.object(daily, "in_gate", return_value=True), \
+                mock.patch.object(daily, "capture", side_effect=fake_capture), \
+                mock.patch.object(daily, "analyze", return_value=dict(analysis)), \
+                mock.patch.object(daily.epg, "covers", return_value=True), \
+                mock.patch.object(daily.epg, "was_scheduled", return_value=False):
+            row, code = daily.run("2026-12-05", "capture", outdir, path)
+
+        self.assertEqual(row["status"], "no_episode")
+        self.assertEqual(row["detail"],
+                         "not in the EPG for this date: pre-empted, or no show")
+        self.assertEqual(row["capture"], "ok", "the capture did happen; keep saying so")
+        for key in ("frames", "candidates", "runs", "duration"):
+            self.assertNotIn(key, row)
+        self.assertEqual(code, 1, "a non-ok row still fails the job")
+
+
 class RevealWindow(unittest.TestCase):
     def test_the_scan_starts_a_lookback_before_the_reveal(self):
         started = at(18, 13, 37)
