@@ -24,9 +24,13 @@ permissions:
   pages: write
   id-token: write
 
+# Queue deploys, never cancel one: a Pages deployment interrupted mid-flight
+# leaves the environment reporting "Deployment failed, try again later" and takes
+# the next run down with it. Two triggers a second apart is normal here — the
+# pipeline's workflow_run lands while a page edit is still deploying.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
