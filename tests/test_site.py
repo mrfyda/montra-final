@@ -55,10 +55,21 @@ class Site(unittest.TestCase):
             self.assertIn('"./' + path + '"', app)
         self.assertIn("cp -r site/. _site/", workflow)
 
-    def test_the_page_is_not_behind_a_schedule(self):
-        # Both triggers matter: a new row must republish the site, or the page
-        # silently keeps yesterday's numbers.
-        self.assertIn("data/results.jsonl", read(PAGES).split("paths:")[1])
+    def test_a_new_row_republishes_the_site(self):
+        # Both paths matter. The push filter covers a human editing the data; the
+        # workflow_run covers the pipeline, whose commits arrive under
+        # GITHUB_TOKEN and therefore start no push workflow at all.
+        workflow = read(PAGES)
+        self.assertIn("data/results.jsonl", workflow.split("paths:")[1])
+        self.assertIn("workflow_run:", workflow)
+        for name in ("capture", "repair"):
+            self.assertIn('"%s"' % name, workflow.split("workflow_run:")[1])
+
+    def test_the_deploy_reads_the_branch_tip_not_the_triggering_commit(self):
+        # On workflow_run, checkout defaults to the commit the upstream run
+        # started from — the parent of the row it wrote.
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}",
+                      read(PAGES))
 
 
 if __name__ == "__main__":

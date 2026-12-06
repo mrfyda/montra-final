@@ -9,6 +9,14 @@ on:
     branches: [main]
     paths: ["site/**", "data/results.jsonl", "data/corrections.json",
             "evidence/**", ".github/workflows/pages.yml"]
+  # A push is not enough. The nightly job commits its row with the workflow's own
+  # GITHUB_TOKEN, and GitHub deliberately starts no workflow for events caused by
+  # that token — the 2026-12-05 row (`3643b94`) and every other bot commit has no
+  # push run against it. So the site is republished when the workflow that writes
+  # the data finishes, which does fire for those runs.
+  workflow_run:
+    workflows: ["capture", "repair"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +36,12 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # On `workflow_run` the default checkout is the commit the upstream
+          # workflow started from — the parent of the row it just wrote. Take the
+          # branch tip instead, or the deploy would serve the numbers it already
+          # had.
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: Stage the site and the data it fetches
         run: |
