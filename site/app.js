@@ -91,6 +91,10 @@ function stats(rows) {
     widest,
     streak,
     streakWin: ok.length ? ok[ok.length - 1].won : null,
+    // Sign of the error, not size: a guess above the total loses whatever the
+    // margin, so how often that happens is part of the story.
+    over: ok.filter((r) => r.guess > r.total).length,
+    under: ok.filter((r) => r.guess < r.total).length,
     unverified: rows.filter((r) => UNVERIFIED.has(r.status)).length,
     holes: rows.filter((r) => r.status === "capture_failed").length,
     offAired: rows.filter((r) => r.status === "no_episode" || r.status === "pending").length,
@@ -131,9 +135,21 @@ function renderSummary(el, s) {
                      : plural(s.streak, "loss", "losses") + " in a row",
          s.closest ? "closest loss: " + money(s.closest.difference) +
                      " on " + day(s.closest.date) : null),
-    card(s.holes, "holes", s.unverified + " unverified, " +
-         plural(s.offAired, "night", "nights") + " the show was not on")
+    card(s.over, "guesses over the total",
+         s.under + " under the total; " + s.wins + " landed inside the margin")
   );
+}
+
+function renderCoverage(el, s) {
+  // Coverage is not a headline: it belongs next to the rows it qualifies, where
+  // a reader who wonders about a gap will look for it.
+  el.textContent = [
+    s.rows + " rows",
+    s.ok + " settled",
+    plural(s.unverified, "unverified row", "unverified rows"),
+    plural(s.offAired, "night", "nights") + " the show was not on",
+    plural(s.holes, "hole", "holes"),
+  ].join(" · ");
 }
 
 function renderChart(el, rows) {
@@ -315,6 +331,7 @@ async function main() {
     renderSummary(summary, s);
     renderChart(document.getElementById("chart"), rows);
     renderTable(document.querySelector("#results tbody"), rows);
+    renderCoverage(document.getElementById("coverage"), s);
     document.title = `${s.wins}/${s.ok} won — montra-final`;
   } catch (err) {
     summary.replaceChildren(Object.assign(document.createElement("p"),
@@ -333,5 +350,6 @@ if (typeof document !== "undefined") {
     parseJsonl(fs.readFileSync(path.join(root, "data/results.jsonl"), "utf8")),
     JSON.parse(fs.readFileSync(path.join(root, "data/corrections.json"), "utf8")));
   const s = stats(rows);
-  process.stdout.write(JSON.stringify({ rows: s.rows, ok: s.ok, wins: s.wins }) + "\n");
+  process.stdout.write(JSON.stringify({ rows: s.rows, ok: s.ok, wins: s.wins,
+                                       over: s.over }) + "\n");
 }

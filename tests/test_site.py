@@ -38,6 +38,10 @@ class Site(unittest.TestCase):
         self.assertEqual(page["ok"], len(ok),
                          "a row the pipeline settles must be settled on the page")
         self.assertEqual(page["wins"], sum(1 for r in ok if r.get("won")))
+        # The page counts overshoots itself; the one-sided margin is the rule
+        # most likely to be re-implemented differently on the two sides.
+        self.assertEqual(page["over"],
+                         sum(1 for r in ok if r["guess"] > r["total"]))
 
     def test_every_settled_row_carries_the_fields_the_page_reads(self):
         self.assertIn('VERDICT_FIELDS = ["total", "guess", "margin", '
