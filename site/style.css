@@ -74,12 +74,15 @@ h2 {
 .panel { margin-bottom: 2.25rem; }
 .panel .note { margin: 0 0 .9rem; color: var(--muted); font-size: .82rem; max-width: 44rem; }
 
-#chart svg { display: block; width: 100%; height: auto; }
+#chart svg { display: block; width: auto; height: auto; max-width: 100%; }
 #chart .axis { stroke: var(--line); stroke-width: 1; }
+#chart .column { fill: var(--mix); }
 #chart .bar.win { fill: var(--win); }
 #chart .bar.loss { fill: var(--loss); opacity: .75; }
 #chart .tick { stroke: var(--ink); stroke-width: 1.5; opacity: .75; }
-#chart .ticklabel { fill: var(--muted); font-size: 9px; }
+#chart .ticklabel { fill: var(--muted); font-size: 10px; }
+#chart .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
+#chart .gridlabel { fill: var(--muted); font-size: 9px; }
 
 .table-wrap {
   overflow-x: auto;
@@ -120,7 +123,7 @@ tr.dim td { color: var(--muted); }
 .badge.loss { border-color: transparent; background: color-mix(in srgb, var(--loss) 14%, transparent); color: var(--loss); }
 .badge.muted { background: var(--mix); }
 
-.reading { white-space: normal; color: var(--muted); font-size: .8rem; }
+.reading { white-space: nowrap; color: var(--muted); font-size: .8rem; }
 .reading a { color: inherit; }
 .reading a:hover { color: var(--ink); }
 

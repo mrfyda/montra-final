@@ -9,8 +9,13 @@
    `store.load`.
 */
 
-const NUMBER = new Intl.NumberFormat("pt-PT");
-const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
+                                               timeZone: "UTC" });
+
+// The graphic groups thousands with a dot ("21.570"), so the page does too:
+// pt-PT would use a space, and a second convention for the same number invites
+// a misreading.
+const group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
 const VERDICT_FIELDS = ["total", "guess", "margin", "difference", "won"];
 
@@ -88,9 +93,10 @@ function stats(rows) {
   };
 }
 
-const money = (n) => (n == null ? "—" : NUMBER.format(n));
+const money = (n) => (n == null ? "—" : group(n));
 const day = (iso) => DATE.format(new Date(iso + "T12:00:00Z"));
 const pct = (x) => (x == null ? "—" : Math.round(x * 100) + "%");
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
 
 function card(value, label, hint) {
   const el = document.createElement("div");
@@ -114,11 +120,13 @@ function card(value, label, hint) {
 function renderSummary(el, s) {
   el.replaceChildren(
     card(s.wins + " / " + s.ok, "wins", "of the broadcasts read (" + pct(s.rate) + ")"),
-    card(money(Math.round(s.miss)), "average miss", "average margin " + money(Math.round(s.margin))),
+    card(money(Math.round(s.miss)), "average miss",
+         "average margin " + money(Math.round(s.margin))),
     card(s.streak || "—", s.streakWin ? "wins in a row" : "losses in a row",
          s.closest ? "closest loss: " + money(s.closest.difference) +
                      " on " + day(s.closest.date) : null),
-    card(s.holes, "holes", s.unverified + " unverified, " + s.offAired + " nights the show was not on")
+    card(s.holes, "holes", s.unverified + " unverified, " +
+         plural(s.offAired, "night", "nights") + " the show was not on")
   );
 }
 
@@ -129,14 +137,48 @@ function renderChart(el, rows) {
     return;
   }
   const ns = "http://www.w3.org/2000/svg";
-  const step = 46, pad = 18, height = 190, top = 14, base = height - 34;
+  // Bars are drawn at page scale, not stretched: a handful of episodes should
+  // use the panel, and many should stay readable rather than get thinner and
+  // thinner. Past `step`'s ceiling the svg stops growing and the page scrolls
+  // nothing — it just gets denser, which is what a season looks like.
+  const avail = el.clientWidth || 720;
+  const step = Math.max(30, Math.min(88, Math.floor(avail / ok.length)));
+  const pad = 24, height = 190, top = 14, base = height - 34;
+  // The svg is capped at the panel's width, so a long season is scaled down;
+  // labels then have to thin out, measured after that scale, or they collide
+  // into a grey smear on a phone.
+  const drawn = ok.length * step + pad * 2;
+  const shrink = Math.min(1, avail / drawn);
+  const every = Math.max(1, Math.ceil(56 / Math.max(1, step * shrink)));
   const peak = Math.max(...ok.map((r) => Math.max(r.difference, r.margin)), 1);
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${ok.length * step + pad * 2} ${height}`);
+  // Without an intrinsic width an svg falls back to 100% of its container and
+  // the bars scale with the page; these keep the chart at its drawn size until
+  // the viewport is smaller than the chart.
+  svg.setAttribute("width", ok.length * step + pad * 2);
+  svg.setAttribute("height", height);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "Miss per broadcast, against the margin");
 
   const scale = (v) => (v / peak) * (base - top);
+  const width = step * 0.54;
+
+  const grid = document.createElementNS(ns, "line");
+  grid.setAttribute("x1", pad - 8);
+  grid.setAttribute("x2", pad + ok.length * step - 4);
+  grid.setAttribute("y1", top);
+  grid.setAttribute("y2", top);
+  grid.setAttribute("class", "grid");
+  svg.append(grid);
+  const gridlabel = document.createElementNS(ns, "text");
+  gridlabel.setAttribute("x", pad + ok.length * step - 6);
+  gridlabel.setAttribute("y", top - 4);
+  gridlabel.setAttribute("text-anchor", "end");
+  gridlabel.setAttribute("class", "gridlabel");
+  gridlabel.textContent = money(peak);
+  svg.append(gridlabel);
+
   const axis = document.createElementNS(ns, "line");
   axis.setAttribute("x1", pad - 6);
   axis.setAttribute("x2", pad + ok.length * step - 6);
@@ -147,13 +189,26 @@ function renderChart(el, rows) {
 
   ok.forEach((r, i) => {
     const x = pad + i * step;
+
+    // The margin is an area, not a point: draw the tolerance as a column and the
+    // miss as a narrower bar in front of it, so "inside the column" is the win
+    // condition read visually rather than by comparing two numbers.
+    const column = document.createElementNS(ns, "rect");
+    column.setAttribute("x", x);
+    column.setAttribute("y", base - Math.max(2, scale(r.margin)));
+    column.setAttribute("width", width);
+    column.setAttribute("height", Math.max(2, scale(r.margin)));
+    column.setAttribute("rx", 2);
+    column.setAttribute("class", "column");
+    svg.append(column);
+
     const h = Math.max(2, scale(r.difference));
     const bar = document.createElementNS(ns, "rect");
-    bar.setAttribute("x", x);
+    bar.setAttribute("x", x + width * 0.22);
     bar.setAttribute("y", base - h);
-    bar.setAttribute("width", step * 0.52);
+    bar.setAttribute("width", width * 0.56);
     bar.setAttribute("height", h);
-    bar.setAttribute("rx", 2);
+    bar.setAttribute("rx", 1.5);
     bar.setAttribute("class", r.won ? "bar win" : "bar loss");
     const title = document.createElementNS(ns, "title");
     title.textContent = `${r.date}: miss ${money(r.difference)}, margin ${money(r.margin)} — ${r.won ? "win" : "loss"}`;
@@ -161,21 +216,21 @@ function renderChart(el, rows) {
     svg.append(bar);
 
     const tick = document.createElementNS(ns, "line");
-    const y = base - scale(r.margin);
-    tick.setAttribute("x1", x + step * 0.02);
-    tick.setAttribute("x2", x + step * 0.50);
+    const y = base - Math.max(2, scale(r.margin));
+    tick.setAttribute("x1", x - 1);
+    tick.setAttribute("x2", x + width + 1);
     tick.setAttribute("y1", y);
     tick.setAttribute("y2", y);
     tick.setAttribute("class", "tick");
     svg.append(tick);
 
-    if (i % 2 === 0 || ok.length <= 12) {
+    if (i % every === 0) {
       const label = document.createElementNS(ns, "text");
-      label.setAttribute("x", x + step * 0.26);
+      label.setAttribute("x", x + width / 2);
       label.setAttribute("y", height - 12);
       label.setAttribute("text-anchor", "middle");
       label.setAttribute("class", "ticklabel");
-      label.textContent = r.date.slice(8) + "/" + r.date.slice(5, 7);
+      label.textContent = day(r.date);
       svg.append(label);
     }
   });
