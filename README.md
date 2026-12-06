@@ -1,6 +1,6 @@
 # montra-final
 
-Did the contestant win the final montra on *O Preço Certo* (RTP1, Mon–Sat)?
+Did the contestant win the montra final on *O Preço Certo* (RTP1, Mon–Sat)?
 
 https://github.com/mrfyda/montra-final — browsable at
 https://mrfyda.github.io/montra-final/
