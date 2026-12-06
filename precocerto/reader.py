@@ -276,7 +276,10 @@ def solve(observations):
         out["status"] = "no_margin"
         return out
 
-    out["won"] = diff <= margin
+    # The margin forgives an undershoot only. A guess above the price is a loss
+    # however close it lands: 2026-12-01 guessed 20.000 against 19.270 — 730 over
+    # a 2.000 margin — and that night was lost, not won.
+    out["won"] = guess <= total and diff <= margin
     corroborated = (guess_n >= 10 and third_n >= 5 and margin_n >= 5
                     and total_votes.get(total, 0) >= 5)
     out["status"] = "ok" if corroborated else "low_confidence"

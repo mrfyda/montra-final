@@ -42,7 +42,11 @@ function applyCorrections(rows, table) {
     }
     if (out.total != null && out.guess != null) {
       out.difference = Math.abs(out.total - out.guess);
-      if (Number.isInteger(out.margin)) out.won = out.difference <= out.margin;
+      if (Number.isInteger(out.margin)) {
+        // One-sided, as in store.apply_corrections: the margin forgives an
+        // undershoot, never a guess above the price.
+        out.won = out.guess <= out.total && out.difference <= out.margin;
+      }
     }
     if (Object.keys(applied).length) {
       out.corrected = applied;
@@ -122,7 +126,9 @@ function renderSummary(el, s) {
     card(s.wins + " / " + s.ok, "wins", "of the broadcasts read (" + pct(s.rate) + ")"),
     card(money(Math.round(s.miss)), "average miss",
          "average margin " + money(Math.round(s.margin))),
-    card(s.streak || "—", s.streakWin ? "wins in a row" : "losses in a row",
+    card(s.streak || "—",
+         s.streakWin ? plural(s.streak, "win", "wins") + " in a row"
+                     : plural(s.streak, "loss", "losses") + " in a row",
          s.closest ? "closest loss: " + money(s.closest.difference) +
                      " on " + day(s.closest.date) : null),
     card(s.holes, "holes", s.unverified + " unverified, " +
@@ -137,97 +143,99 @@ function renderChart(el, rows) {
     return;
   }
   const ns = "http://www.w3.org/2000/svg";
-  // Bars are drawn at page scale, not stretched: a handful of episodes should
-  // use the panel, and many should stay readable rather than get thinner and
-  // thinner. Past `step`'s ceiling the svg stops growing and the page scrolls
-  // nothing — it just gets denser, which is what a season looks like.
   const avail = el.clientWidth || 720;
   const step = Math.max(30, Math.min(88, Math.floor(avail / ok.length)));
-  const pad = 24, height = 190, top = 14, base = height - 34;
+  const pad = 24, height = 220, top = 18, bottom = height - 30;
   // The svg is capped at the panel's width, so a long season is scaled down;
   // labels then have to thin out, measured after that scale, or they collide
   // into a grey smear on a phone.
   const drawn = ok.length * step + pad * 2;
   const shrink = Math.min(1, avail / drawn);
   const every = Math.max(1, Math.ceil(56 / Math.max(1, step * shrink)));
-  const peak = Math.max(...ok.map((r) => Math.max(r.difference, r.margin)), 1);
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `0 0 ${ok.length * step + pad * 2} ${height}`);
-  // Without an intrinsic width an svg falls back to 100% of its container and
-  // the bars scale with the page; these keep the chart at its drawn size until
-  // the viewport is smaller than the chart.
-  svg.setAttribute("width", ok.length * step + pad * 2);
-  svg.setAttribute("height", height);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Miss per broadcast, against the margin");
 
-  const scale = (v) => (v / peak) * (base - top);
+  // Zero is the total, not the middle of the misses: the margin only forgives a
+  // guess *below* the price, so the sign of the error is part of the result and
+  // an absolute-value chart would hide the nights that overshot.
+  const signed = ok.map((r) => r.guess - r.total);
+  const peak = Math.max(...ok.map((r, i) => Math.max(Math.abs(signed[i]), r.margin)), 1);
+  const mid = (top + bottom) / 2, half = (bottom - top) / 2;
+  const scale = (v) => (v / peak) * half;
   const width = step * 0.54;
 
-  const grid = document.createElementNS(ns, "line");
-  grid.setAttribute("x1", pad - 8);
-  grid.setAttribute("x2", pad + ok.length * step - 4);
-  grid.setAttribute("y1", top);
-  grid.setAttribute("y2", top);
-  grid.setAttribute("class", "grid");
-  svg.append(grid);
-  const gridlabel = document.createElementNS(ns, "text");
-  gridlabel.setAttribute("x", pad + ok.length * step - 6);
-  gridlabel.setAttribute("y", top - 4);
-  gridlabel.setAttribute("text-anchor", "end");
-  gridlabel.setAttribute("class", "gridlabel");
-  gridlabel.textContent = money(peak);
-  svg.append(gridlabel);
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${drawn} ${height}`);
+  svg.setAttribute("width", drawn);
+  svg.setAttribute("height", height);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Guess against the total, one bar per broadcast, zero at the total");
 
-  const axis = document.createElementNS(ns, "line");
-  axis.setAttribute("x1", pad - 6);
-  axis.setAttribute("x2", pad + ok.length * step - 6);
-  axis.setAttribute("y1", base);
-  axis.setAttribute("y2", base);
-  axis.setAttribute("class", "axis");
-  svg.append(axis);
+  const line = (y, cls) => {
+    const l = document.createElementNS(ns, "line");
+    l.setAttribute("x1", pad - 8);
+    l.setAttribute("x2", pad + ok.length * step - 4);
+    l.setAttribute("y1", y);
+    l.setAttribute("y2", y);
+    l.setAttribute("class", cls);
+    svg.append(l);
+  };
+  line(top, "grid");
+  line(bottom, "grid");
+  line(mid, "zero");
+
+  const cap = (y, text, anchor) => {
+    const t = document.createElementNS(ns, "text");
+    t.setAttribute("x", pad + ok.length * step - 6);
+    t.setAttribute("y", y);
+    t.setAttribute("text-anchor", anchor);
+    t.setAttribute("class", "gridlabel");
+    t.textContent = text;
+    svg.append(t);
+  };
+  cap(top - 3, money(peak), "end");
+  cap(bottom + 12, "−" + money(peak), "middle");
 
   ok.forEach((r, i) => {
     const x = pad + i * step;
+    const over = signed[i] > 0;
 
-    // The margin is an area, not a point: draw the tolerance as a column and the
-    // miss as a narrower bar in front of it, so "inside the column" is the win
-    // condition read visually rather than by comparing two numbers.
-    const column = document.createElementNS(ns, "rect");
-    column.setAttribute("x", x);
-    column.setAttribute("y", base - Math.max(2, scale(r.margin)));
-    column.setAttribute("width", width);
-    column.setAttribute("height", Math.max(2, scale(r.margin)));
-    column.setAttribute("rx", 2);
-    column.setAttribute("class", "column");
-    svg.append(column);
+    // The margin is an area on the side it forgives: below zero, never above.
+    const band = document.createElementNS(ns, "rect");
+    band.setAttribute("x", x);
+    band.setAttribute("y", mid);
+    band.setAttribute("width", width);
+    band.setAttribute("height", Math.max(2, scale(r.margin)));
+    band.setAttribute("rx", 2);
+    band.setAttribute("class", "column");
+    svg.append(band);
 
-    const h = Math.max(2, scale(r.difference));
+    const h = Math.max(2, Math.abs(scale(signed[i])));
+    const y = over ? mid - h : mid;
     const bar = document.createElementNS(ns, "rect");
     bar.setAttribute("x", x + width * 0.22);
-    bar.setAttribute("y", base - h);
+    bar.setAttribute("y", y);
     bar.setAttribute("width", width * 0.56);
     bar.setAttribute("height", h);
     bar.setAttribute("rx", 1.5);
-    bar.setAttribute("class", r.won ? "bar win" : "bar loss");
+    bar.setAttribute("class", (r.won ? "bar win" : "bar loss") + (over ? " over" : ""));
     const title = document.createElementNS(ns, "title");
-    title.textContent = `${r.date}: miss ${money(r.difference)}, margin ${money(r.margin)} — ${r.won ? "win" : "loss"}`;
+    title.textContent = `${r.date}: guessed ${money(r.guess)} against ${money(r.total)} ` +
+      `(${over ? "+" : "−"}${money(Math.abs(signed[i]))}), margin ${money(r.margin)} — ` +
+      `${r.won ? "win" : "loss"}`;
     bar.append(title);
     svg.append(bar);
 
     const tick = document.createElementNS(ns, "line");
-    const y = base - Math.max(2, scale(r.margin));
     tick.setAttribute("x1", x - 1);
     tick.setAttribute("x2", x + width + 1);
-    tick.setAttribute("y1", y);
-    tick.setAttribute("y2", y);
+    tick.setAttribute("y1", mid + Math.max(2, scale(r.margin)));
+    tick.setAttribute("y2", mid + Math.max(2, scale(r.margin)));
     tick.setAttribute("class", "tick");
     svg.append(tick);
 
     if (i % every === 0) {
       const label = document.createElementNS(ns, "text");
       label.setAttribute("x", x + width / 2);
-      label.setAttribute("y", height - 12);
+      label.setAttribute("y", height - 8);
       label.setAttribute("text-anchor", "middle");
       label.setAttribute("class", "ticklabel");
       label.textContent = day(r.date);

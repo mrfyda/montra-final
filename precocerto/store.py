@@ -45,7 +45,9 @@ def apply_corrections(row, table=None):
     if "total" in out and "guess" in out:
         out["difference"] = abs(out["total"] - out["guess"])
         if isinstance(out.get("margin"), int):
-            out["won"] = out["difference"] <= out["margin"]
+            # One-sided: the margin only forgives a guess below the price.
+            out["won"] = (out["guess"] <= out["total"]
+                          and out["difference"] <= out["margin"])
     if applied:
         out["corrected"] = applied
         out["status"] = "ok"

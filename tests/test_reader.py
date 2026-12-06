@@ -41,6 +41,22 @@ class Solve(unittest.TestCase):
         out = solve(obs)
         self.assertTrue(out["won"], "difference equal to the margin must count as a win")
 
+    def test_guessing_above_the_price_loses_however_close(self):
+        # 2026-12-01: guessed 20.000 against 19.270 with a 2.000 margin. 730 is
+        # inside the margin and still a loss — the margin forgives undershoots.
+        obs = [[19270, 20000, 730]] * 6 + [[20000, 2000]] * 6
+        out = solve(obs)
+        self.assertEqual((out["total"], out["guess"], out["margin"]), (19270, 20000, 2000))
+        self.assertEqual(out["difference"], 730)
+        self.assertFalse(out["won"])
+        self.assertEqual(out["status"], "ok")
+
+    def test_guessing_under_the_price_within_the_margin_wins(self):
+        obs = [[24850, 24500, 350]] * 6 + [[24500, 1000]] * 6
+        out = solve(obs)
+        self.assertEqual(out["difference"], 350)
+        self.assertTrue(out["won"])
+
     def test_third_row_may_be_the_margin(self):
         # 28 Nov: the reveal graphic itself carried MARGEM, not DIFERENCA
         obs = [[31800, 23800, 1500]] * 5

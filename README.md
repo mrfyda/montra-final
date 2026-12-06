@@ -57,7 +57,15 @@ Every value has to be corroborated, and the numbers check each other:
 Anything that fails a check is recorded as `low_confidence`, never silently
 written as fact.
 
-A guess exactly equal to the price counts as a win: `difference <= margin`.
+The margin is one-sided: it forgives an undershoot and nothing else.
+
+```
+won = guess <= total and difference <= margin
+```
+
+Guessing above the price loses however close it lands — 2026-12-01 guessed
+20.000 against 19.270, 730 over a 2.000 margin, and lost. A guess exactly equal
+to the price still wins if it is inside the margin (difference 0).
 
 ## Cost
 

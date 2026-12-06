@@ -74,11 +74,14 @@ h2 {
 .panel { margin-bottom: 2.25rem; }
 .panel .note { margin: 0 0 .9rem; color: var(--muted); font-size: .82rem; max-width: 44rem; }
 
-#chart svg { display: block; width: auto; height: auto; max-width: 100%; }
-#chart .axis { stroke: var(--line); stroke-width: 1; }
+#chart svg { display: block; width: auto; height: auto; max-width: 100%; margin: 0 auto; }
+#chart .zero { stroke: var(--muted); stroke-width: 1; opacity: .5; }
 #chart .column { fill: var(--mix); }
 #chart .bar.win { fill: var(--win); }
 #chart .bar.loss { fill: var(--loss); opacity: .75; }
+/* A guess above the price: the bar points the other way, because that is the
+   error the margin does not forgive. */
+#chart .bar.over { opacity: .95; }
 #chart .tick { stroke: var(--ink); stroke-width: 1.5; opacity: .75; }
 #chart .ticklabel { fill: var(--muted); font-size: 10px; }
 #chart .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
