@@ -45,7 +45,7 @@ def gaps(results, days, end=None, start=None):
             continue
         status = row.get("status")
         if status not in ("capture_failed", "pending", "no_reveal",
-                          "no_graphic", "no_valor", "low_confidence"):
+                          "no_graphic", "no_total", "low_confidence"):
             continue
         # A truncated upload will not heal. Retrying it every night would crowd
         # real gaps out of the budget, so give it three goes and then settle.

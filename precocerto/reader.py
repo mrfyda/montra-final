@@ -146,7 +146,7 @@ def observations_from_frames(frames):
     return obs, ver
 
 
-def _prefer_scale(votes, aposta):
+def _prefer_scale(votes, guess):
     """Pick the OCR value, resolving factor-of-ten truncations against APOSTA.
 
     '31.800' gets read as '3180' often enough that it can outvote the truth. The
@@ -159,7 +159,7 @@ def _prefer_scale(votes, aposta):
         return None
     best = cands[0][0]
     for v, _ in cands[1:]:
-        if (v * 10 == best or best * 10 == v) and len(str(v)) == len(str(aposta)):
+        if (v * 10 == best or best * 10 == v) and len(str(v)) == len(str(guess)):
             return v
     return best
 
@@ -180,14 +180,14 @@ def solve(observations):
       * when row3 is the difference, VALOR = APOSTA +/- row3, so an OCR read of
         VALOR that matches neither is a misread and gets discarded.
     """
-    def plausible_margin(aposta, margin):
+    def plausible_margin(guess, margin):
         """A tolerance bigger than the prize is not a tolerance.
 
         Relative, not absolute: observed margins run 500-2000 on prizes of
         8.000-30.000, so a third of the value is a generous ceiling, and a
         "margin" larger than the bet itself is a misread row rather than a rule.
         """
-        return margin <= aposta * 0.35
+        return margin <= guess * 0.35
 
     def split(rows):
         """Accept [21570, ...] or [(21570, conf), ...]; weight votes by conf.
@@ -204,8 +204,8 @@ def solve(observations):
                 out.append((r, 10.0))
         return out
 
-    aposta_votes = collections.Counter()
-    valor_votes = collections.Counter()
+    guess_votes = collections.Counter()
+    total_votes = collections.Counter()
     third_votes = collections.Counter()
     led_votes = collections.Counter()
     counts = collections.Counter()
@@ -213,33 +213,33 @@ def solve(observations):
     for rows in observations:
         vals = split(rows)
         if len(vals) >= 3:
-            valor_votes[vals[0][0]] += vals[0][1]
-            aposta_votes[vals[1][0]] += vals[1][1]
+            total_votes[vals[0][0]] += vals[0][1]
+            guess_votes[vals[1][0]] += vals[1][1]
             third_votes[vals[2][0]] += vals[2][1]
             counts[vals[2][0]] += 1
         elif len(vals) == 2:
             (a, aw), (m, mw) = vals
             if plausible_margin(a, m):
-                aposta_votes[a] += aw
+                guess_votes[a] += aw
                 led_votes[m] += mw
             else:
                 # Not a margin: this is a three-row reveal whose bottom row did
                 # not parse. Reading it as APOSTA/MARGEM is how 26 Nov turned
                 # 22.500 against 20.840 into a fake exact hit.
-                valor_votes[a] += aw
-                aposta_votes[m] += mw
+                total_votes[a] += aw
+                guess_votes[m] += mw
 
     out = {"frames": len(observations)}
-    if not aposta_votes:
+    if not guess_votes:
         return dict(out, status="no_reveal", detail="nothing readable")
 
-    aposta, aposta_n = aposta_votes.most_common(1)[0]
-    out["aposta"] = aposta
+    guess, guess_n = guess_votes.most_common(1)[0]
+    out["guess"] = guess
 
     if not third_votes:
         margin = led_votes.most_common(1)[0][0] if led_votes else None
-        out.update(margem=margin, margem_fonte="led_wall" if margin else None,
-                   status="no_valor", detail="reveal never appeared")
+        out.update(margin=margin, margin_source="led_wall" if margin else None,
+                   status="no_total", detail="reveal never appeared")
         return out
 
     third, third_n = third_votes.most_common(1)[0]
@@ -248,37 +248,37 @@ def solve(observations):
 
     if margin is not None and third == margin:
         # row 3 is the margin; the difference must come from the numbers
-        valor = _prefer_scale(valor_votes, aposta)
+        total = _prefer_scale(total_votes, guess)
         source = "reveal+led_wall"      # both graphics carried the margin
     else:
         # row 3 is the difference: VALOR = APOSTA +/- row3, so an OCR read that
         # matches neither option is a misread and is discarded
-        options = [aposta + third, aposta - third]
-        best_n, valor = max((valor_votes.get(v, 0), v) for v in options)
+        options = [guess + third, guess - third]
+        best_n, total = max((total_votes.get(v, 0), v) for v in options)
         if best_n == 0:
-            valor = _prefer_scale(valor_votes, aposta)
+            total = _prefer_scale(total_votes, guess)
         source = "led_wall" if margin is not None else None
 
-    if valor is None:
-        out.update(status="no_valor", margem=margin, diferenca=third)
+    if total is None:
+        out.update(status="no_total", margin=margin, difference=third)
         return out
 
-    diff = abs(valor - aposta)
+    diff = abs(total - guess)
     if margin is None and third != diff:
         margin, source = third, "reveal"       # row 3 was the margin after all
-        diff = abs(valor - aposta)
+        diff = abs(total - guess)
 
-    out.update(valor=valor, diferenca=diff, margem=margin, margem_fonte=source,
-               votes={"valor": valor_votes.get(valor, 0), "aposta": aposta_n,
-                      "terceiro": third_n, "margem": margin_n})
+    out.update(total=total, difference=diff, margin=margin, margin_source=source,
+               votes={"total": total_votes.get(total, 0), "guess": guess_n,
+                      "third": third_n, "margin": margin_n})
 
     if margin is None:
         out["status"] = "no_margin"
         return out
 
-    out["acertou"] = diff <= margin
-    corroborated = (aposta_n >= 10 and third_n >= 5 and margin_n >= 5
-                    and valor_votes.get(valor, 0) >= 5)
+    out["won"] = diff <= margin
+    corroborated = (guess_n >= 10 and third_n >= 5 and margin_n >= 5
+                    and total_votes.get(total, 0) >= 5)
     out["status"] = "ok" if corroborated else "low_confidence"
     if margin == diff:
         # An exact hit: row 3 could be either the margin or the difference, but

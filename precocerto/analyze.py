@@ -133,7 +133,7 @@ def save_evidence(frame, out_path, keep=0.40):
 
 def _evidence_frame(traces, result):
     """The frame to keep: the one that produced the values we actually wrote."""
-    want = [result.get("valor"), result.get("aposta")]
+    want = [result.get("total"), result.get("guess")]
     for t in traces:
         if len(t["values"]) >= 3 and t["values"][:2] == want:
             return t["frame"]
@@ -191,8 +191,8 @@ def main(argv=None):
     if args.json:
         print(json.dumps(res, ensure_ascii=False))
     else:
-        for k in ("date", "status", "valor", "aposta", "margem", "diferenca",
-                  "acertou", "frames", "support", "candidates"):
+        for k in ("date", "status", "total", "guess", "margin", "difference",
+                  "won", "frames", "support", "candidates"):
             if k in res:
                 print("%-10s %s" % (k, res[k]))
     return 0 if res.get("status") in ("ok",) else 1

@@ -7,8 +7,8 @@ CORRECTIONS = "data/corrections.json"
 # Field order in the file only. Anything else on the row is kept too: a whitelist
 # here silently swallowed `detail`, which is exactly what makes a row
 # self-explaining a year later.
-FIELDS = ["date", "status", "valor", "aposta", "margem", "diferenca", "acertou",
-          "margem_fonte", "detail", "tries", "votes", "frames", "candidates",
+FIELDS = ["date", "status", "total", "guess", "margin", "difference", "won",
+          "margin_source", "detail", "tries", "votes", "frames", "candidates",
           "duration", "evidence", "epg", "capture", "source", "vod_url"]
 INTERNAL = {"traces"}
 
@@ -42,10 +42,10 @@ def apply_corrections(row, table=None):
             applied[field] = {"was": out.get(field), "now": value,
                               "why": fix.get("note", ""), "evidence": fix.get("evidence")}
         out[field] = value
-    if "valor" in out and "aposta" in out:
-        out["diferenca"] = abs(out["valor"] - out["aposta"])
-        if isinstance(out.get("margem"), int):
-            out["acertou"] = out["diferenca"] <= out["margem"]
+    if "total" in out and "guess" in out:
+        out["difference"] = abs(out["total"] - out["guess"])
+        if isinstance(out.get("margin"), int):
+            out["won"] = out["difference"] <= out["margin"]
     if applied:
         out["corrected"] = applied
         out["status"] = "ok"

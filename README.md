@@ -8,8 +8,12 @@ One row per broadcast day: the three numbers off the reveal graphic, and the
 verdict derived from them.
 
 ```json
-{"date":"2026-11-18","valor":21570,"aposta":20000,"margem":1000,"diferenca":1570,"acertou":false}
+{"date":"2026-11-18","total":21570,"guess":20000,"margin":1000,"difference":1570,"won":false}
 ```
+
+`total`, `guess`, `margin`, `difference` and `won` are the on-screen `VALOR`,
+`APOSTA`, `MARGEM`, `DIFERENCA` and `acertou` — the fields are English, the
+graphic keeps its own labels.
 
 ## Why it is built this way
 
@@ -52,7 +56,7 @@ Every value has to be corroborated, and the numbers check each other:
 Anything that fails a check is recorded as `low_confidence`, never silently
 written as fact.
 
-A guess exactly equal to the price counts as a win: `diferenca <= margem`.
+A guess exactly equal to the price counts as a win: `difference <= margin`.
 
 ## Cost
 
@@ -97,7 +101,7 @@ Set `NTFY_TOPIC` for push alerts and `HEALTHCHECK_URL` for the dead-man's switch
 | `ok` | verdict read and corroborated |
 | `low_confidence` | numbers found, checks or votes too thin — treat as unverified |
 | `no_margin` | VALOR and APOSTA read, margin not found |
-| `no_valor` | margin found, reveal not |
+| `no_total` | margin found, reveal not |
 | `no_reveal` / `no_graphic` | nothing readable in the runtime |
 | `pending` | the show's window has not ended yet, or the upload is not up — not judged |
 | `capture_failed` | show was scheduled, we have no capture — **a real hole** |

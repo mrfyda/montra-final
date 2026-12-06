@@ -32,47 +32,47 @@ class Solve(unittest.TestCase):
     def test_loss(self):
         obs = [[21570, 20000, 1570]] * 4 + [[20000, 1000]] * 6
         out = solve(obs)
-        self.assertEqual((out["valor"], out["aposta"], out["margem"]), (21570, 20000, 1000))
-        self.assertFalse(out["acertou"])
+        self.assertEqual((out["total"], out["guess"], out["margin"]), (21570, 20000, 1000))
+        self.assertFalse(out["won"])
         self.assertEqual(out["status"], "ok")
 
     def test_exact_guess_is_a_win(self):
         obs = [[31800, 23800, 8000]] * 3 + [[23800, 8000]] * 3
         out = solve(obs)
-        self.assertTrue(out["acertou"], "difference equal to the margin must count as a win")
+        self.assertTrue(out["won"], "difference equal to the margin must count as a win")
 
     def test_third_row_may_be_the_margin(self):
         # 28 Nov: the reveal graphic itself carried MARGEM, not DIFERENCA
         obs = [[31800, 23800, 1500]] * 5
         out = solve(obs)
-        self.assertEqual(out["margem"], 1500)
-        self.assertEqual(out["diferenca"], 8000)
-        self.assertEqual(out["margem_fonte"], "reveal")
-        self.assertFalse(out["acertou"])
+        self.assertEqual(out["margin"], 1500)
+        self.assertEqual(out["difference"], 8000)
+        self.assertEqual(out["margin_source"], "reveal")
+        self.assertFalse(out["won"])
 
     def test_margin_from_led_wall(self):
         obs = [[31800, 23800, 8000]] * 2 + [[23800, 1500]] * 9
         out = solve(obs)
-        self.assertEqual(out["margem"], 1500)
-        self.assertEqual(out["margem_fonte"], "led_wall")
+        self.assertEqual(out["margin"], 1500)
+        self.assertEqual(out["margin_source"], "led_wall")
 
     def test_degraded_two_row_reveal_is_not_an_exact_hit(self):
         # 26 Nov as it actually read before the fix: VALOR, APOSTA, and the
         # margin row dropped. 22.500 against 20.840 is a loss, never a win.
         obs = [[(20840, 50), (22500, 50)]] * 5 + [[(20840, 50), (22500, 50), (500, 50)]] * 3
         out = solve(obs)
-        self.assertEqual((out["valor"], out["aposta"], out["margem"]), (20840, 22500, 500))
-        self.assertEqual(out["diferenca"], 1660)
-        self.assertFalse(out["acertou"])
+        self.assertEqual((out["total"], out["guess"], out["margin"]), (20840, 22500, 500))
+        self.assertEqual(out["difference"], 1660)
+        self.assertFalse(out["won"])
 
     def test_no_reveal(self):
         self.assertEqual(solve([])["status"], "no_reveal")
-        self.assertEqual(solve([[20000, 1000]] * 3)["status"], "no_valor")
+        self.assertEqual(solve([[20000, 1000]] * 3)["status"], "no_total")
 
     def test_no_margin(self):
         out = solve([[31800, 23800, 8000]] * 3)
         self.assertEqual(out["status"], "no_margin")
-        self.assertEqual(out["valor"], 31800)
+        self.assertEqual(out["total"], 31800)
 
     def test_single_frame_difference_only_gives_no_margin(self):
         # third row equals |VALOR-APOSTA|, so it is the difference, not a margin
@@ -82,7 +82,7 @@ class Solve(unittest.TestCase):
     def test_single_frame_is_not_trusted(self):
         out = solve([[31800, 23800, 1500]])
         self.assertEqual(out["status"], "low_confidence")
-        self.assertEqual(out["margem"], 1500)
+        self.assertEqual(out["margin"], 1500)
 
 
 @unittest.skipUnless(os.environ.get("PRECOCERTO_FIXTURES"),
