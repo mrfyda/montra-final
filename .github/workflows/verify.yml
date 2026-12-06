@@ -2,7 +2,8 @@ name: verify
 
 on:
   push:
-    paths: ["precocerto/**", "tests/**", ".github/workflows/verify.yml"]
+    paths: ["precocerto/**", "tests/**", "site/**", "data/**",
+            ".github/workflows/verify.yml"]
   pull_request:
   workflow_dispatch:
 
