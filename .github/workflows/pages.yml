@@ -1,0 +1,47 @@
+name: pages
+
+# The page is the dataset, served as it is: site/ holds the html/js/css, and the
+# two data files the page fetches are copied next to it. No build step and no
+# second copy of the numbers in git — data/results.jsonl stays the only record.
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "data/results.jsonl", "data/corrections.json",
+            "evidence/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage the site and the data it fetches
+        run: |
+          mkdir -p _site/data
+          cp -r site/. _site/
+          cp data/results.jsonl data/corrections.json _site/data/
+          # Evidence crops travel with the rows that cite them; the page links
+          # them next to the reading, not inside the graphic itself.
+          if [ -d evidence ]; then cp -r evidence _site/evidence; fi
+          ls -R _site | head -20
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

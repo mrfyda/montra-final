@@ -2,7 +2,8 @@
 
 Did the contestant win the final montra on *O Preço Certo* (RTP1, Mon–Sat)?
 
-https://github.com/mrfyda/montra-final
+https://github.com/mrfyda/montra-final — browsable at
+https://mrfyda.github.io/montra-final/
 
 One row per broadcast day: the three numbers off the reveal graphic, and the
 verdict derived from them.

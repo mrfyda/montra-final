@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>montra-final — did the contestant win?</title>
+<meta name="description" content="One row per broadcast of O Preço Certo: the three numbers off the reveal graphic, and whether the contestant won the final montra.">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <h1>Did the contestant win the final montra?</h1>
+  <p class="lede">
+    <em>O Preço Certo</em>, RTP1, one row per broadcast day. The numbers are read off
+    the reveal graphic by OCR and every value has to corroborate with the others;
+    what could not be corroborated is not shown as fact.
+  </p>
+</header>
+
+<main>
+  <section id="summary" class="cards" aria-label="Summary">
+    <p class="loading">Loading the dataset…</p>
+  </section>
+
+  <section class="panel" aria-label="Margin against the miss">
+    <h2>Miss against the margin</h2>
+    <p class="note">
+      Each bar is how far the guess was from the total; the tick on it is the
+      margin the contestant had. Bar at or under its tick means a win.
+    </p>
+    <div id="chart"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Every broadcast</h2>
+    <div class="table-wrap">
+      <table id="results">
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            <th scope="col" class="num">Total</th>
+            <th scope="col" class="num">Guess</th>
+            <th scope="col" class="num">Margin</th>
+            <th scope="col" class="num">Miss</th>
+            <th scope="col">Verdict</th>
+            <th scope="col">Reading</th>
+          </tr>
+        </thead>
+        <tbody><tr><td colspan="7" class="loading">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>
+    Data: <a href="./data/results.jsonl"><code>data/results.jsonl</code></a>, with
+    <a href="./data/corrections.json"><code>corrections.json</code></a> applied in the
+    browser the same way the pipeline applies it.
+    A row with a dash has no verdict — the show was not on, or the graphic could not
+    be read. Pipeline: <a href="https://github.com/mrfyda/montra-final">mrfyda/montra-final</a>.
+  </p>
+</footer>
+
+<noscript><p class="loading">This page reads the dataset with JavaScript; the file itself is linked above.</p></noscript>
+<script src="./app.js"></script>
+</body>
+</html>
