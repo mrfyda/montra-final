@@ -1,12 +1,9 @@
 /* The results page.
 
    The JSONL is already the public database, so this file reads it at runtime:
-   no build step, and no second copy of the numbers to keep in sync. The one
-   piece of logic shared with Python is `corrections.json` — a human ruling has
-   to beat the OCR on the page exactly as it does in the pipeline — so
-   `applyCorrections` mirrors `store.apply_corrections`, and `node site/app.js
-   --selftest` is what the test suite uses to check the page agrees with
-   `store.load`.
+   no build step, and no second copy of the numbers to keep in sync.
+   `node site/app.js --selftest` is what the test suite uses to check the page
+   agrees with `store.load`.
 */
 
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
@@ -25,35 +22,6 @@ const UNVERIFIED = new Set(["low_confidence", "no_margin", "no_total",
 
 function parseJsonl(text) {
   return text.split("\n").map((l) => l.trim()).filter(Boolean).map(JSON.parse);
-}
-
-function applyCorrections(rows, table) {
-  return rows.map((row) => {
-    const fix = table[row.date];
-    if (!fix) return row;
-    const out = { ...row };
-    const applied = {};
-    for (const [field, value] of Object.entries(fix)) {
-      if (field === "note" || field === "evidence") continue;
-      if (out[field] !== value) {
-        applied[field] = { was: out[field], now: value, why: fix.note || "" };
-      }
-      out[field] = value;
-    }
-    if (out.total != null && out.guess != null) {
-      out.difference = Math.abs(out.total - out.guess);
-      if (Number.isInteger(out.margin)) {
-        // One-sided, as in store.apply_corrections: the margin forgives an
-        // undershoot, never a guess above the price.
-        out.won = out.guess <= out.total && out.difference <= out.margin;
-      }
-    }
-    if (Object.keys(applied).length) {
-      out.corrected = applied;
-      out.status = "ok";                       // a ruling is a settled row
-    }
-    return out;
-  });
 }
 
 function judged(rows) {
@@ -299,14 +267,9 @@ function renderTable(tbody, rows) {
       badge.className = "badge muted";
       badge.textContent = r.status;
       reading.append(badge);
-    }
-    if (r.corrected) {
-      reading.append(document.createTextNode(" corrected"));
-      reading.title = Object.entries(r.corrected)
-        .map(([k, c]) => `${k}: ${c.was} → ${c.now}${c.why ? " (" + c.why + ")" : ""}`)
-        .join("\n");
-    } else if (r.detail && r.status !== "ok") {
-      reading.append(document.createTextNode(" " + r.detail));
+      if (r.detail) {
+        reading.append(document.createTextNode(" " + r.detail));
+      }
     }
     const evidence = r.evidence ? r.evidence.replace(/^evidence\//, "./evidence/") : null;
     if (evidence) {
@@ -331,10 +294,8 @@ async function load(path) {
 async function main() {
   const summary = document.getElementById("summary");
   try {
-    const [rowsRes, fixesRes] = await Promise.all([
-      load("./data/results.jsonl"), load("./data/corrections.json"),
-    ]);
-    const rows = applyCorrections(parseJsonl(await rowsRes.text()), await fixesRes.json());
+    const rowsRes = await load("./data/results.jsonl");
+    const rows = parseJsonl(await rowsRes.text());
     rows.sort((a, b) => (a.date < b.date ? -1 : 1));
     const s = stats(rows);
     renderSummary(summary, s);
@@ -355,9 +316,8 @@ if (typeof document !== "undefined") {
   const fs = require("fs");
   const path = require("path");
   const root = path.resolve(__dirname, "..");
-  const rows = applyCorrections(
-    parseJsonl(fs.readFileSync(path.join(root, "data/results.jsonl"), "utf8")),
-    JSON.parse(fs.readFileSync(path.join(root, "data/corrections.json"), "utf8")));
+  const rows = parseJsonl(
+    fs.readFileSync(path.join(root, "data/results.jsonl"), "utf8"));
   const s = stats(rows);
   process.stdout.write(JSON.stringify({ rows: s.rows, ok: s.ok, wins: s.wins,
                                        over: s.over }) + "\n");

@@ -1,3 +1,4 @@
+import datetime as dt
 import os
 import sys
 import tempfile
@@ -17,7 +18,7 @@ class Gaps(unittest.TestCase):
         store.upsert(self.path, {"date": "2026-11-30", "status": "ok"})
         store.upsert(self.path, {"date": "2026-12-01", "status": "low_confidence"})
         store.upsert(self.path, {"date": "2026-11-26", "status": "no_reveal", "tries": 3})
-        got = repair.gaps(self.path, days=7)
+        got = repair.gaps(self.path, days=7, end=dt.date(2026, 12, 3))
         self.assertNotIn("2026-11-30", got, "a settled ok row is not a gap")
         self.assertIn("2026-12-01", got, "low_confidence is worth another look")
         self.assertNotIn("2026-11-26", got, "a source that cannot heal stops being retried")

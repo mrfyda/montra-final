@@ -30,8 +30,8 @@ GATE = (18, 5, 18, 50)
 # began at 18:13 asked for 150 minutes, so the job's deadline fell 86 seconds
 # before the recording it was still making could end.
 WINDOW_CAP = (120, 0)          # longest a single recording may run
-SETUP_ALLOWANCE = 4 * 60       # checkout, ffmpeg+tesseract, python, probe
-ANALYSIS_ALLOWANCE = 20 * 60   # keyframe scan + OCR, worst case a full rescan
+SETUP_ALLOWANCE = 4 * 60       # checkout, ffmpeg, python, probe
+ANALYSIS_ALLOWANCE = 20 * 60   # keyframe scan + frame reads, worst case a full rescan
 
 # The show is over well before this, and the on-demand upload has had an hour to
 # appear. Until then a date cannot be judged: "no parts yet" says nothing about

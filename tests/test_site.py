@@ -1,10 +1,9 @@
 """The page and the pipeline must agree on the numbers.
 
-The page is not generated from the pipeline: it reads the committed JSONL and
-re-applies `corrections.json` itself, because that is the only way the site stays
-a view of the database rather than a second copy of it. Two implementations of
-one ruling drift unless something compares them, so the page's own
-`--selftest` runs here and its counts are held against `store.load`.
+The page is not generated from the pipeline: it reads the committed JSONL
+directly, so the site stays a view of the database rather than a second copy of
+it. The page's own `--selftest` runs here and its counts are held against
+`store.load`.
 """
 import json
 import os
@@ -54,9 +53,8 @@ class Site(unittest.TestCase):
     def test_the_deploy_stages_exactly_what_the_page_fetches(self):
         workflow = read(PAGES)
         app = read(APP)
-        for path in ("data/results.jsonl", "data/corrections.json"):
-            self.assertIn(path, workflow)
-            self.assertIn('"./' + path + '"', app)
+        self.assertIn("data/results.jsonl", workflow)
+        self.assertIn('"./data/results.jsonl"', app)
         self.assertIn("cp -r site/. _site/", workflow)
 
     def test_a_new_row_republishes_the_site(self):

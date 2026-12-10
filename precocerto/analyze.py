@@ -17,7 +17,7 @@ SAMPLE_W, SAMPLE_H = 192, 108
 def graphic_score(buf, w, h, step=2):
     """How much this frame looks like a result graphic (0..3), crudely.
 
-    Only ever used to decide which frames are worth an OCR pass: a flat blue
+    Only ever used to decide which frames are worth reading: a flat blue
     field on the right, a good number of saturated red pixels (the arrows), and
     some pure white (the digits).
     """
@@ -58,12 +58,12 @@ def find_candidates(path, step=2.0, min_score=3, window=None):
 
 def observe(path, runs, workdir, size=None, coarse_fps=1, fine_fps=4,
             lookback=110, max_runs=3, budget=30, refine_span=4.0):
-    """OCR the reveal graphics — coarse first, then dense around what it found.
+    """Read the reveal graphics — coarse first, then dense around what it found.
 
     Two graphics matter: the reveal (VALOR/APOSTA/third) and, a minute or two
     earlier, the stage LED wall carrying the margin. A coarse pass over a run
-    costs one OCR per second; only the seconds that already read a row of
-    numbers are worth dense frames, which is where the cost was going.
+    reads one frame per second; only the seconds that already yield a row of
+    numbers are worth dense frames.
     """
     observations, trusted, traces = [], [], []
     seen = set()

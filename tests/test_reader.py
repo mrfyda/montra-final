@@ -1,9 +1,11 @@
 import os
+import shutil
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from precocerto import glyphs  # noqa: E402
 from precocerto.reader import parse_amount, read_frame, solve  # noqa: E402
 
 
@@ -101,13 +103,50 @@ class Solve(unittest.TestCase):
         self.assertEqual(out["margin"], 1500)
 
 
-@unittest.skipUnless(os.environ.get("PRECOCERTO_FIXTURES"),
-                     "set PRECOCERTO_FIXTURES=1 to run image fixtures")
+class Glyphs(unittest.TestCase):
+    def test_every_template_identifies_itself_cleanly(self):
+        self.assertEqual(set(glyphs.TEMPLATES), set("0123456789"))
+        for digit, bits in glyphs.TEMPLATES.items():
+            got, sim, margin = glyphs.match(bits)
+            self.assertEqual(got, digit)
+            self.assertEqual(sim, 1.0)
+            self.assertGreater(margin, 0.05, "digit %s too close to a neighbour" % digit)
+
+    def test_solid_block_does_not_look_like_a_digit(self):
+        solid = (1 << glyphs.GLYPH_BITS) - 1
+        _, sim, _ = glyphs.match(solid)
+        self.assertLess(sim, 0.84)
+
+    def test_blank_buffer_has_no_components(self):
+        self.assertEqual(glyphs.find_components(bytes(100 * 50), 100, 50), [])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class FixtureFrames(unittest.TestCase):
-    def test_reveal_frame_yields_two_values(self):
-        values = [r["value"] for r in read_frame("fixtures/2026-11-18_reveal.jpg")]
-        self.assertIn(21570, values)
-        self.assertIn(20000, values)
+    """Every committed fixture and evidence frame must read its exact numbers.
+
+    2026-11-26 (`500` -> `300`) and 2026-12-08 (`21.770 / 25.500 / 500` ->
+    `21.710 / 25.900 / 300`) are the exact cases Tesseract 5 misread.
+    """
+
+    EXPECTED = {
+        "fixtures/2026-11-18_reveal.jpg": [21570, 20000, 1570],
+        "fixtures/2026-11-18_margin.jpg": [20000, 1000],
+        "evidence/2026-11-26.jpg": [20840, 22500, 500],
+        "evidence/2026-11-27.jpg": [32130, 22500, 2500],
+        "evidence/2026-12-03.jpg": [24850, 24500, 1000],
+        "evidence/2026-12-04.jpg": [23290, 24000, 1000],
+        "evidence/2026-12-07.jpg": [16450, 16000, 2000],
+        "evidence/2026-12-08.jpg": [21770, 25500, 500],
+        "evidence/2026-12-09.jpg": [32830, 22000, 2000],
+    }
+
+    def test_committed_frames_read_exact_values(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for rel, want in self.EXPECTED.items():
+            with self.subTest(frame=rel):
+                rows = read_frame(os.path.join(root, rel))
+                self.assertEqual([r["value"] for r in rows], want)
 
 
 if __name__ == "__main__":

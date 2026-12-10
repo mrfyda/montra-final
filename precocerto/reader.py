@@ -18,13 +18,14 @@ reading the label, which is far too small to trust.
 import collections
 import re
 
-from .frames import ocr_tsv_bytes, png_from_plane, probe_size
+from . import glyphs
+from .frames import plane_gray
 
 def parse_amount(text):
     """'21.570' -> 21570, '21570' -> 21570, '21:35' -> None.
 
-    tesseract drops the thousands dot often enough that the separator is not
-    required; whole-string validation is, or 'Hoje 21:35' becomes an amount.
+    The thousands dot is not required because the glyph reader emits digits
+    only; whole-string validation still rejects stray labels like 'Hoje 21:35'.
     """
     raw = (text or "").strip()
     if not raw or re.search(r"[^\d.\s]", raw):
@@ -85,45 +86,72 @@ def group_runs(times, gap=8.0):
     return [tuple(r) for r in runs]
 
 
-def read_frame(jpg, size=None, min_height=38, min_conf=30.0):
+def read_frame(jpg, size=None, min_height=38, min_conf=84.0, min_margin=0.02,
+               thresh=145):
     """One frame -> amounts found, ordered top to bottom.
 
-    tesseract segments the page and reports a box per word; we only filter —
-    big text, right-hand side, digits — and then stitch words that share a
-    baseline, because '21.570' is regularly returned as '21.' + '570' and a
-    three-digit fragment on its own gets thrown away.
+    Segments 4-connected bright blobs in the red channel (which keeps white
+    digits and the red DIFERENCA row bright against the dark-blue field) and
+    matches each digit-shaped component against the broadcast font's 12x20
+    masks. A cluster is only accepted if every component in it matches cleanly,
+    so half-transition frames are dropped rather than truncated.
     """
-    png = png_from_plane(jpg, "r")
-    if not png:
+    buf, width, height = plane_gray(jpg, "r", size=size)
+    if not buf:
         return []
-    width = size[0] if size else probe_size(jpg)[0]
-    words = []
-    for text, x, y, w, h, conf in ocr_tsv_bytes(png, psm=11):
-        if h < min_height or conf < min_conf or x < 0.30 * width:
-            continue
-        if re.search(r"[^\d.\s]", text):
-            continue
-        words.append({"text": text.replace(" ", ""), "x": x, "y": y, "w": w, "h": h,
-                      "conf": conf})
+    min_h = max(20, int(min_height * height / 720.0))
+    max_h = int(height * 0.25)
 
+    # Segment across the full width so the red arrows are seen whole (w/h ~ 2.6)
+    # and never sliced into digit-shaped tips at an artificial left margin.
+    cands = []
+    for x, y, bw, bh in glyphs.find_components(buf, width, height, thresh=thresh):
+        if x < 0.30 * width or not (min_h <= bh <= max_h):
+            continue
+        if not (0.28 <= bw / bh <= 0.78):
+            continue
+        digit, sim, margin = glyphs.match(
+            glyphs.sample_bits(buf, width, (x, y, bw, bh), thresh=thresh))
+        cands.append({"x": x, "y": y, "w": bw, "h": bh, "digit": digit,
+                      "conf": sim * 100.0, "ok": sim * 100.0 >= min_conf and margin >= min_margin})
+
+    # Group digit-shaped boxes into horizontal baselines of matching height.
     groups = []
-    for word in sorted(words, key=lambda d: d["y"]):
+    for box in sorted(cands, key=lambda d: d["y"]):
+        cy = box["y"] + box["h"] / 2.0
         for g in groups:
-            if abs((word["y"] + word["h"] / 2) - g["centre"]) < g["h"] * 0.5:
-                g["words"].append(word)
+            if (abs(cy - g["centre"]) < g["h"] * 0.5
+                    and min(box["h"], g["h"]) / max(box["h"], g["h"]) >= 0.75):
+                g["boxes"].append(box)
                 break
         else:
-            groups.append({"centre": word["y"] + word["h"] / 2, "h": word["h"],
-                           "words": [word]})
+            groups.append({"centre": cy, "h": box["h"], "boxes": [box]})
 
     rows = []
     for g in groups:
-        text = "".join(w["text"] for w in sorted(g["words"], key=lambda d: d["x"]))
-        value = parse_amount(text)
-        if value is None:
-            continue
-        rows.append({"y": min(w["y"] for w in g["words"]), "value": value, "text": text,
-                     "conf": min(w["conf"] for w in g["words"])})
+        boxes = sorted(g["boxes"], key=lambda d: d["x"])
+        clusters = [[boxes[0]]]
+        for box in boxes[1:]:
+            prev = clusters[-1][-1]
+            gap = box["x"] - (prev["x"] + prev["w"])
+            # Thousands-dot gap is ~0.3-0.5 * h; anything wider is a separate object.
+            if gap <= g["h"] * 0.85:
+                clusters[-1].append(box)
+            else:
+                clusters.append([box])
+
+        best = None
+        for cluster in clusters:
+            if not (3 <= len(cluster) <= 6) or not all(b["ok"] for b in cluster):
+                continue
+            text = "".join(b["digit"] for b in cluster)
+            value = parse_amount(text)
+            if value is None:
+                continue
+            best = {"y": min(b["y"] for b in cluster), "value": value,
+                    "text": text, "conf": min(b["conf"] for b in cluster)}
+        if best is not None:
+            rows.append(best)
     rows.sort(key=lambda r: r["y"])
     return rows
 
@@ -192,9 +220,8 @@ def solve(observations):
     def split(rows):
         """Accept [21570, ...] or [(21570, conf), ...]; weight votes by conf.
 
-        A truncated read ('3180' for '31.800') agrees with the real number on
-        five of its six glyphs but tesseract is markedly less sure of it, so the
-        vote weight matters as much as the vote count.
+        Cleaner frames (full-screen reveal, crisp digits) score higher than
+        blurry or angled frames, so vote weight matters as much as vote count.
         """
         out = []
         for r in rows:

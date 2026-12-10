@@ -42,10 +42,11 @@ APOSTA     20.000      (full-screen)         MARGEM    2.000   (in the run-up)
 DIFERENCA   1.570      or MARGEM, depending on the episode
 ```
 
-Nothing is hard-coded about the layout. tesseract OCRs the red channel of the
-whole frame — which makes white digits *and* the red DIFERENCA row legible in one
-image — and reports a box per word; we keep big, confident, right-hand, digits-only
-words. The meaning of the third row is then resolved by arithmetic: if it equals
+Nothing is hard-coded about the layout. Each frame's red channel — which makes
+white digits *and* the red DIFERENCA row bright against the dark-blue field — is
+segmented into 4-connected blobs; big, right-hand, digit-shaped components are
+matched against the broadcast font's 12×20 binary masks and grouped into rows.
+The meaning of the third row is then resolved by arithmetic: if it equals
 `|VALOR − APOSTA|` it is the difference, otherwise it is the margin.
 
 Every value has to be corroborated, and the numbers check each other:
@@ -70,7 +71,7 @@ to the price still wins if it is inside the margin (difference 0).
 ## Cost
 
 Never whole-frame: the scan samples at 0.5 fps decoding **keyframes only**, so a
-2.5 h capture costs ~60 s to scan. Everything expensive is OCR, so OCR is spent
+2.5 h capture costs ~60 s to scan. Frame decoding and digit matching are spent
 narrowly:
 
 1. when the schedule is known, look only at `[slot_end − 8 min, slot_end + 5 min]`
@@ -79,8 +80,7 @@ narrowly:
 2. inside a candidate run, a coarse pass at 1 fps, then dense 4 fps only around
    the seconds that already read a row of numbers.
 
-That is ~40-80 OCR calls per episode instead of ~400. A 400 s episode takes
-about 80 s end to end.
+That is ~40-80 frame reads per episode instead of ~400.
 
 Recording time is budgeted, not open-ended: `WINDOW_CAP` in `daily.py` plus
 `SETUP_ALLOWANCE` and `ANALYSIS_ALLOWANCE` must fit inside the workflow's
@@ -98,8 +98,8 @@ python -m precocerto.analyze --video x.ts      # just the reader
 python -m unittest discover -s tests
 ```
 
-Requirements: `ffmpeg`, `tesseract-ocr`, Python 3.10+. No other dependencies —
-every image operation is an ffmpeg filter chain and every OCR an engine call.
+Requirements: `ffmpeg`, Python 3.10+. No other dependencies — every frame is
+extracted through an ffmpeg pipe and read in pure Python.
 
 Set `NTFY_TOPIC` for push alerts and `HEALTHCHECK_URL` for the dead-man's switch.
 
@@ -138,12 +138,6 @@ RTP Play sometimes publishes a show as PARTE 1 / PARTE 2, and the listing links
 only part 1 — which is a third of the broadcast. Reading part 1 alone is what
 made 26 and 27 Nov look like truncated uploads. `rtp.parts()` finds the parts
 and the backfill reads them newest-first, because the reveal is at the end.
-
-## Corrections
-
-`data/corrections.json` holds human rulings, applied by `store.load` and never
-written back into the JSONL: the pipeline's output stays reproducible, and each
-override records what it replaced and which evidence file proves it.
 
 ## Known gaps
 

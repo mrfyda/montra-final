@@ -6,7 +6,6 @@ import tempfile
 
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
-TESSERACT = shutil.which("tesseract") or "tesseract"
 
 
 def run(cmd, **kw):
@@ -95,71 +94,21 @@ def extract_frames(path, start, dur, fps, outdir):
     return sorted(os.path.join(outdir, n) for n in os.listdir(outdir) if n.endswith(".png"))
 
 
-def plane_png_bytes(src, crop, plane):
-    """Crop a rectangle and extract one colour plane, as PNG bytes.
+def plane_gray(src, plane="r", size=None):
+    """Whole frame as one 8-bit colour plane -> (bytes, w, h).
 
     plane 'r' keeps white text *and* red text bright against a dark blue field,
-    so one image serves the VALOR/APOSTA rows and the red DIFERENCA row alike.
-    Returned as bytes so nothing touches the filesystem.
+    so one buffer serves the VALOR/APOSTA/MARGEM rows and the red DIFERENCA row
+    alike.
     """
-    x, y, w, h = [int(v) for v in crop]
-    vf = "crop=%d:%d:%d:%d,format=gbrp,extractplanes=%s" % (w, h, x, y, plane)
-    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error"]
-    if src.lower().endswith((".jpg", ".jpeg", ".png")):
-        cmd += ["-i", src]
-    else:
-        cmd += ["-i", src]
-    cmd += ["-vf", vf, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]
-    return subprocess.run(cmd, capture_output=True).stdout
-
-
-def crop_scale_png_bytes(src, box, plane="r", scale=2):
-    """Tight crop of one box, upscaled with nearest neighbour.
-
-    Nearest neighbour (not interpolation) is what re-renders the digits as clean
-    blocks at 2x, which is what stops 5 -> 1 and 7 -> 1 confusions.
-    """
-    x, y, w, h = [int(v) for v in box]
-    vf = "crop=%d:%d:%d:%d,format=gbrp,extractplanes=%s,scale=iw*%d:ih*%d:flags=neighbor" % (
-        w, h, x, y, plane, scale, scale)
-    return subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-i", src,
-                           "-vf", vf, "-frames:v", "1", "-f", "image2pipe",
-                           "-vcodec", "png", "-"], capture_output=True).stdout
-
-
-def ocr_tsv_bytes(png, psm=11, lang="eng"):
-    """OCR returning word boxes: [(text, x, y, w, h, conf)]."""
-    cmd = [TESSERACT, "stdin", "stdout", "-l", lang, "--psm", str(psm), "tsv"]
-    p = subprocess.run(cmd, input=png, capture_output=True)
-    out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines()[1:]:
-        f = line.split("\t")
-        if len(f) < 12 or not f[11].strip():
-            continue
-        try:
-            out.append((f[11].strip(), int(f[6]), int(f[7]), int(f[8]), int(f[9]), float(f[10])))
-        except ValueError:
-            continue
-    return out
-
-
-def png_from_plane(src, plane="r", scale=None):
-    """Whole frame as one colour plane, PNG bytes."""
-    vf = "format=gbrp,extractplanes=%s" % plane
-    if scale:
-        vf = "scale=%d:-1,%s" % (scale, vf)
-    return subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-i", src,
-                           "-vf", vf, "-frames:v", "1", "-f", "image2pipe",
-                           "-vcodec", "png", "-"], capture_output=True).stdout
-
-
-def ocr_png_bytes(png, psm=6, lang="eng", whitelist=None):
-    """OCR straight from stdin — avoids OCR engines that choke on long paths."""
-    cmd = [TESSERACT, "stdin", "stdout", "-l", lang, "--psm", str(psm)]
-    if whitelist:
-        cmd += ["-c", "tessedit_char_whitelist=" + whitelist]
-    p = subprocess.run(cmd, input=png, capture_output=True)
-    return p.stdout.decode("utf-8", "replace")
+    w, h = size if size else probe_size(src)
+    p = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-i", src,
+                        "-vf", "format=gbrp,extractplanes=%s" % plane,
+                        "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                       capture_output=True)
+    if len(p.stdout) < w * h:
+        return None, 0, 0
+    return p.stdout[:w * h], w, h
 
 
 def tmpdir():

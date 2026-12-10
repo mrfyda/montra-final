@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -7,35 +8,32 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from precocerto import store  # noqa: E402
 
 
-class Corrections(unittest.TestCase):
-    """A human ruling recomputes the verdict, and the verdict is one-sided.
+class Store(unittest.TestCase):
+    def setUp(self):
+        self.path = os.path.join(tempfile.mkdtemp(), "results.jsonl")
 
-    The margin forgives a guess below the price and nothing else, so a
-    recomputation that used `difference <= margin` would turn 2026-12-01 (730
-    over a 2.000 margin) back into a win.
-    """
+    def test_a_good_row_is_not_overwritten_by_a_failure(self):
+        store.upsert(self.path, {"date": "2026-12-08", "status": "ok", "total": 21770})
+        rows, written = store.upsert(
+            self.path, {"date": "2026-12-08", "status": "capture_failed"})
+        self.assertFalse(written)
+        self.assertEqual(rows[0]["status"], "ok")
+        self.assertEqual(store.load(self.path)[0]["total"], 21770)
 
-    def row(self, **kw):
-        base = {"date": "2026-12-01", "status": "ok", "total": 19270,
-                "guess": 20000, "margin": 2000, "difference": 730, "won": True}
-        base.update(kw)
-        return base
+    def test_force_replaces_an_existing_ok_row(self):
+        store.upsert(self.path, {"date": "2026-12-08", "status": "ok", "total": 21710})
+        _, written = store.upsert(
+            self.path, {"date": "2026-12-08", "status": "ok", "total": 21770}, force=True)
+        self.assertTrue(written)
+        self.assertEqual(store.load(self.path)[0]["total"], 21770)
 
-    def test_an_overshoot_stays_a_loss_when_a_correction_recomputes_it(self):
-        fixed = store.apply_corrections(self.row(), {"2026-12-01": {"margin": 2000}})
-        self.assertFalse(fixed["won"])
-
-    def test_an_undershoot_inside_the_margin_is_a_win(self):
-        fixed = store.apply_corrections(
-            self.row(total=24850, guess=24500, margin=1000, difference=350, won=False),
-            {"2026-12-01": {"margin": 1000}})
-        self.assertTrue(fixed["won"])
-
-    def test_the_correction_still_overrides_the_number(self):
-        fixed = store.apply_corrections(self.row(), {"2026-12-01": {"margin": 500}})
-        self.assertEqual(fixed["margin"], 500)
-        self.assertEqual((fixed["corrected"]["margin"]["was"],
-                          fixed["corrected"]["margin"]["now"]), (2000, 500))
+    def test_rows_are_sorted_by_date_and_strip_internal_fields(self):
+        store.upsert(self.path, {"date": "2026-12-09", "status": "ok", "traces": [1]})
+        store.upsert(self.path, {"date": "2026-12-07", "status": "ok", "_tmp": True})
+        rows = store.load(self.path)
+        self.assertEqual([r["date"] for r in rows], ["2026-12-07", "2026-12-09"])
+        self.assertNotIn("traces", rows[1])
+        self.assertNotIn("_tmp", rows[0])
 
 
 if __name__ == "__main__":
