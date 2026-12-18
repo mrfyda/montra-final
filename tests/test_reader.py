@@ -139,6 +139,12 @@ class FixtureFrames(unittest.TestCase):
         "evidence/2026-12-07.jpg": [16450, 16000, 2000],
         "evidence/2026-12-08.jpg": [21770, 25500, 500],
         "evidence/2026-12-09.jpg": [32830, 22000, 2000],
+        "evidence/2026-12-10.jpg": [21350, 24500, 1000],
+        "evidence/2026-12-11.jpg": [24860, 28500, 1500],
+        "evidence/2026-12-12.jpg": [32970, 25000, 500],
+        "evidence/2026-12-14.jpg": [35500, 26000, 9500],
+        "evidence/2026-12-15.jpg": [18580, 27000, 1000],
+        "evidence/2026-12-16.jpg": [12850, 11000, 2500],
     }
 
     def test_committed_frames_read_exact_values(self):

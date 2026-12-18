@@ -57,7 +57,7 @@ def find_candidates(path, step=2.0, min_score=3, window=None):
 
 
 def observe(path, runs, workdir, size=None, coarse_fps=1, fine_fps=4,
-            lookback=110, max_runs=3, budget=30, refine_span=4.0):
+            lookback=110, max_runs=3, budget=120, refine_span=4.0):
     """Read the reveal graphics — coarse first, then dense around what it found.
 
     Two graphics matter: the reveal (VALOR/APOSTA/third) and, a minute or two
@@ -87,14 +87,14 @@ def observe(path, runs, workdir, size=None, coarse_fps=1, fine_fps=4,
         return got
 
     for i, (t0, t1) in enumerate(runs):
-        span = min(max(t1 - t0, 4), 60)
+        span = min(max(t1 - t0, 4), budget)
         coarse = extract_frames(path, max(0, t0 - 1), span + 2, coarse_fps,
                                 os.path.join(workdir, "coarse%d" % i))
-        hits = read(coarse[:budget], dense=False)
+        hits = read(coarse[:budget + 2], dense=False)
         if not hits:
             continue
         # dense pass only around the coarse frames that actually read numbers
-        for h_i, fr in enumerate(coarse[:budget]):
+        for h_i, fr in enumerate(coarse[:budget + 2]):
             if fr not in hits:
                 continue
             t_hit = max(0, t0 - 1) + h_i / float(coarse_fps)

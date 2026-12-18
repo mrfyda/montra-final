@@ -100,19 +100,26 @@ def episode_date(episode_url):
     return parse_pt_date(m.group(1)) if m else None
 
 
-def list_episodes(season="p17275", debug=False):
-    """Episode URLs currently offered on RTP Play, newest first."""
-    html, how = fetch_html(PLAY % season)
-    html = html or ""
-    if debug or not re.search(r"/play/%s/e\d+" % season, html):
-        head = html[:400].replace("\n", " ")
-        print("  [rtp] %s -> %d bytes, tail=%s, head=%s" % (
-            PLAY % season, len(html), html[-4:].strip(), head), flush=True)
+def list_episodes(season=None, debug=False):
+    """Episode URLs currently offered on RTP Play, newest first.
+
+    Defaults to sweeping every season in SEASONS because RTP1 occasionally
+    broadcasts reruns from an earlier season, which RTP Play files under that
+    season's programme id.
+    """
+    seasons = [season] if season else SEASONS
     seen, out = set(), []
-    for eid in re.findall(r"/play/%s/(e\d+)/o-preco-certo" % season, html):
-        if eid not in seen:
-            seen.add(eid)
-            out.append(("https://www.rtp.pt/play/%s/%s/o-preco-certo" % (season, eid), eid))
+    for s in seasons:
+        html, how = fetch_html(PLAY % s)
+        html = html or ""
+        if debug or not re.search(r"/play/%s/e\d+" % s, html):
+            head = html[:400].replace("\n", " ")
+            print("  [rtp] %s -> %d bytes, tail=%s, head=%s" % (
+                PLAY % s, len(html), html[-4:].strip(), head), flush=True)
+        for eid in re.findall(r"/play/%s/(e\d+)/o-preco-certo" % s, html):
+            if eid not in seen:
+                seen.add(eid)
+                out.append(("https://www.rtp.pt/play/%s/%s/o-preco-certo" % (s, eid), eid))
     return out
 
 

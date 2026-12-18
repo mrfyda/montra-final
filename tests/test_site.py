@@ -73,6 +73,13 @@ class Site(unittest.TestCase):
         self.assertIn("ref: ${{ github.event.repository.default_branch }}",
                       read(PAGES))
 
+    def test_every_cited_evidence_crop_exists(self):
+        for row in store.load(RESULTS):
+            ev = row.get("evidence")
+            if ev:
+                self.assertTrue(os.path.exists(os.path.join(ROOT, ev)),
+                                "%s cites missing %s" % (row["date"], ev))
+
 
 if __name__ == "__main__":
     unittest.main()
