@@ -145,6 +145,9 @@ class FixtureFrames(unittest.TestCase):
         "evidence/2026-12-14.jpg": [35500, 26000, 9500],
         "evidence/2026-12-15.jpg": [18580, 27000, 1000],
         "evidence/2026-12-16.jpg": [12850, 11000, 2500],
+        # 25 Dec: positive DIFERENCA row is green, so the red pass sees only
+        # two rows and the green-plane fallback must supply the third.
+        "evidence/2026-12-25.jpg": [17630, 17000, 630],
     }
 
     def test_committed_frames_read_exact_values(self):

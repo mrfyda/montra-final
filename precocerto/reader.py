@@ -86,17 +86,10 @@ def group_runs(times, gap=8.0):
     return [tuple(r) for r in runs]
 
 
-def read_frame(jpg, size=None, min_height=38, min_conf=84.0, min_margin=0.02,
-               thresh=145):
-    """One frame -> amounts found, ordered top to bottom.
-
-    Segments 4-connected bright blobs in the red channel (which keeps white
-    digits and the red DIFERENCA row bright against the dark-blue field) and
-    matches each digit-shaped component against the broadcast font's 12x20
-    masks. A cluster is only accepted if every component in it matches cleanly,
-    so half-transition frames are dropped rather than truncated.
-    """
-    buf, width, height = plane_gray(jpg, "r", size=size)
+def _read_plane(jpg, plane, size=None, min_height=38, min_conf=84.0,
+                min_margin=0.02, thresh=145):
+    """Read digit rows from one colour plane."""
+    buf, width, height = plane_gray(jpg, plane, size=size)
     if not buf:
         return []
     min_h = max(20, int(min_height * height / 720.0))
@@ -153,6 +146,31 @@ def read_frame(jpg, size=None, min_height=38, min_conf=84.0, min_margin=0.02,
         if best is not None:
             rows.append(best)
     rows.sort(key=lambda r: r["y"])
+    return rows
+
+
+def read_frame(jpg, size=None, min_height=38, min_conf=84.0, min_margin=0.02,
+               thresh=145):
+    """One frame -> amounts found, ordered top to bottom.
+
+    Segments 4-connected bright blobs in the red channel (which keeps white
+    digits and the red DIFERENCA row bright against the dark-blue field) and
+    matches each digit-shaped component against the broadcast font's 12x20
+    masks. A cluster is only accepted if every component in it matches cleanly,
+    so half-transition frames are dropped rather than truncated.
+
+    Positive DIFERENCA digits are green, so a red pass that finds fewer than
+    three rows falls back to the green plane. White MARGEM rows are bright in
+    both planes and red negative DIFERENCA rows only in red, so existing
+    layouts keep going through the red path unchanged.
+    """
+    kwargs = dict(size=size, min_height=min_height, min_conf=min_conf,
+                  min_margin=min_margin, thresh=thresh)
+    rows = _read_plane(jpg, "r", **kwargs)
+    if len(rows) < 3:
+        green = _read_plane(jpg, "g", **kwargs)
+        if len(green) > len(rows):
+            rows = green
     return rows
 
 

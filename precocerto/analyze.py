@@ -56,8 +56,29 @@ def find_candidates(path, step=2.0, min_score=3, window=None):
     return hits
 
 
+def select_runs(runs, max_runs=3, tail_runs=3):
+    """Pick candidate runs to examine: the longest plus the last few.
+
+    Length alone is usually enough because the reveal is held for several
+    seconds (and often merges with nearby hits), but a short late reveal can
+    rank below longer studio/LED-wall stretches — on 2026-12-25 the 2s reveal
+    run was third from the end and ranked 6th of 7 by duration. Keeping the
+    last few runs bounded alongside the longest catches that case without
+    scanning every candidate.
+    """
+    if not runs:
+        return []
+    ranked = sorted(range(len(runs)), key=lambda i: runs[i][1] - runs[i][0],
+                    reverse=True)
+    chosen = ranked[:max_runs]
+    for i in range(max(0, len(runs) - tail_runs), len(runs)):
+        if i not in chosen:
+            chosen.append(i)
+    return [runs[i] for i in chosen]
+
+
 def observe(path, runs, workdir, size=None, coarse_fps=1, fine_fps=4,
-            lookback=110, max_runs=3, budget=120, refine_span=4.0):
+            lookback=110, max_runs=3, tail_runs=3, budget=120, refine_span=4.0):
     """Read the reveal graphics — coarse first, then dense around what it found.
 
     Two graphics matter: the reveal (VALOR/APOSTA/third) and, a minute or two
@@ -67,7 +88,7 @@ def observe(path, runs, workdir, size=None, coarse_fps=1, fine_fps=4,
     """
     observations, trusted, traces = [], [], []
     seen = set()
-    runs = sorted(runs, key=lambda r: r[1] - r[0], reverse=True)[:max_runs]
+    runs = select_runs(runs, max_runs=max_runs, tail_runs=tail_runs)
 
     def read(paths, dense):
         got = []

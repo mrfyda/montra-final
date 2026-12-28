@@ -46,6 +46,9 @@ Nothing is hard-coded about the layout. Each frame's red channel — which makes
 white digits *and* the red DIFERENCA row bright against the dark-blue field — is
 segmented into 4-connected blobs; big, right-hand, digit-shaped components are
 matched against the broadcast font's 12×20 binary masks and grouped into rows.
+Positive DIFERENCA digits are green, so a red pass that finds fewer than three
+rows falls back to the green plane (white MARGEM and red negative DIFERENCA
+still go through the red path unchanged).
 The meaning of the third row is then resolved by arithmetic: if it equals
 `|VALOR − APOSTA|` it is the difference, otherwise it is the margin.
 
@@ -77,8 +80,10 @@ narrowly:
 1. when the schedule is known, look only at `[slot_end − 8 min, slot_end + 5 min]`
    (~13 min of video instead of 150); a wrong schedule costs time, not
    correctness, because an empty window triggers a full rescan;
-2. inside a candidate run, a coarse pass at 1 fps, then dense 4 fps only around
-   the seconds that already read a row of numbers.
+2. candidate runs are ranked by length plus the last few runs, so a short late
+   reveal is not dropped just because a longer studio/LED-wall stretch outranks
+   it; inside a candidate run, a coarse pass at 1 fps, then dense 4 fps only
+   around the seconds that already read a row of numbers.
 
 That is ~40-80 frame reads per episode instead of ~400.
 
